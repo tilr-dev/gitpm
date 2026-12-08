@@ -7,6 +7,7 @@ Defines the UniFFI wrapper `gitpm-ffi` that exposes the library to native hosts 
 ## Requirements
 
 ### Requirement: Binding names
+**ID**: ffi-bindings-binding-names
 The FFI crate SHALL generate the Swift module `Gitpm` over the C module `GitpmFFI` and the Kotlin package `gitpm` (names in `crates/gitpm-ffi/uniffi.toml`, UniFFI 0.32, proc-macros without UDL), built as `staticlib` and `lib`. Exported objects and records SHALL say "package", never "plugin": `PackageManager`, `InstalledPackage`, `PackageSummary`. Verified by `manager_round_trip_on_empty_workspace` and the Swift generation of `scripts/build-apple.sh`.
 
 #### Scenario: Swift import
@@ -14,6 +15,7 @@ The FFI crate SHALL generate the Swift module `Gitpm` over the C module `GitpmFF
 - **THEN** it can `import Gitpm` and call `PackageManager.open(root:options:)`
 
 ### Requirement: Manager surface
+**ID**: ffi-bindings-manager-surface
 `PackageManager` SHALL open with `open(root, ManagerOptions)` and expose every locked workspace operation and plan, including dependency editing. Free functions SHALL include `repositoryPackages`, `editDependency`, `list`, `check`, `readState`, `catalogLinks`, `authCheck`, `browseCatalog`, `catalogRelease`, `describeLostWork` and `uninstallRefusal` (throws `UninstallPlan::refusal`).
 
 #### Scenario: Which calls open the workspace
@@ -60,6 +62,7 @@ The FFI crate SHALL generate the Swift module `Gitpm` over the C module `GitpmFF
 - **AND** the manager exposes dependency edits for installed editable packages with the workspace lock
 
 ### Requirement: Errors keep kind and message
+**ID**: ffi-bindings-errors-keep-kind-and-message
 Library errors SHALL map to the `PmError` enum, one case per kind, each with the full `message` and the library's structured fields (`id` for every error about a package, `LocalChanges.items`, `HasDependents.dependents` and `lostWork`, `IncompatibleReplacement.consumers`, `NotDeployed.sync`); `Other { kind, message }` SHALL carry a kind added to the non-exhaustive library enum later.
 
 #### Scenario: Local changes from Swift
@@ -84,6 +87,7 @@ Library errors SHALL map to the `PmError` enum, one case per kind, each with the
 - **THEN** the error keeps its original message and its optional `id` is absent
 
 ### Requirement: Records mirror library results
+**ID**: ffi-bindings-records-mirror-library-results
 FFI records SHALL convert library results field by field, dropping none: `InstalledPackage` (`active`, `clone`, `path`, metadata), `InstallResult` (`alreadyInstalled`, `available`, `skipped`, `warnings`), `RevisionChange` (`warnings`, `skipped`), every dist report, `CatalogRelease`, `PackageSummary`, `DistSync` (`SkippedDist.cloneMissing`), `UpdateAllPlan` (`unchanged`, `skipped`), `ReplacementPlan` (`installedVersion`), `ForgetResult`, `UninstallPlan` (`dependencyConflict`) and fork results.
 
 #### Scenario: Warnings reach the host
@@ -100,6 +104,7 @@ FFI records SHALL convert library results field by field, dropping none: `Instal
 - **AND** no install step or pending resume plan is produced
 
 ### Requirement: FFI is not published
+**ID**: ffi-bindings-ffi-is-not-published
 `gitpm-ffi` SHALL stay `publish = false`, carry the library's version ("Lockstep crates"), skip the MSRV gate and promise no binding stability before 1.0. Apple artifacts SHALL use `scripts/build-apple.sh`, never installing toolchains. Default builds SHALL report and skip missing targets and optionally create an xcframework; `--release` MUST require both Apple targets and xcodebuild, use locked dependencies and fail on missing prerequisites or build errors. Verified by release workflow tests.
 
 #### Scenario: Breaking binding change
@@ -132,6 +137,7 @@ FFI records SHALL convert library results field by field, dropping none: `Instal
 - **THEN** it builds both architectures with the locked dependencies and produces the universal xcframework and matching Swift bindings
 
 ### Requirement: CLI and FFI parity
+**ID**: ffi-bindings-cli-and-ffi-parity
 Every CLI command and subcommand SHALL have an FFI equivalent that accepts the same operation parameters and returns the data the CLI prints, so a host never re-implements CLI logic. Author commands and catalog writers SHALL use the same library functions as the CLI. Verified by `ffi_covers_every_cli_command`.
 
 #### Scenario: list with a filter
@@ -143,6 +149,7 @@ Every CLI command and subcommand SHALL have an FFI equivalent that accepts the s
 - **THEN** `readState(root)` returns the full state view (raw state including `forgotten` and `replacements`, plus `resolved` with `active`) without opening the workspace; it is the only free function for the state
 
 ### Requirement: Check report record
+**ID**: ffi-bindings-check-report-record
 The free function `check(root, catalog)` SHALL return a `CheckReport` record that mirrors the library report field by field: rows (with `status`, message, `source` `catalog`/`origin` and `problem`), the fork `upstream` of each row (with its `source` and `problem`), the replacement bindings and the unsatisfied dependencies, so a host shows what `gitpm check` prints. This adds to "Records mirror library results". Verified by `records_convert_field_by_field`.
 
 #### Scenario: check without a catalog from Swift
@@ -150,6 +157,7 @@ The free function `check(root, catalog)` SHALL return a `CheckReport` record tha
 - **THEN** it receives a `CheckReport` whose rows have `source` `origin`, plus the replacement bindings and unsatisfied dependencies the CLI prints
 
 ### Requirement: Records carry the recorded mode
+**ID**: ffi-bindings-records-carry-the-recorded-mode
 FFI records SHALL carry every field the recorded modes add to library results, as the `Mode` and `UnchangedReason` enums. This adds to "Records mirror library results". Verified by `records_convert_field_by_field`.
 
 #### Scenario: Mode fields
@@ -161,6 +169,7 @@ FFI records SHALL carry every field the recorded modes add to library results, a
 - **THEN** the listed `InstalledPackage.mode` is pinned to `v0.1.0`, and the returned `RevisionChange` is unchanged with `unchangedReason` `pinned`
 
 ### Requirement: Kept-back reasons in records
+**ID**: ffi-bindings-kept-back-reasons-in-records
 Each `keptBack` entry of the FFI `UpdateAllPlan` SHALL carry the library's `HeldBack.reason` as the `HeldBackReason` enum (`constraints`, `missingDependency(dependency, requirement)`, `noLongerReplaces(original)`) plus its `message`, and each `unchanged` entry the `message` of its `reason`, so a host explains a kept-back or skipped package as `gitpm update all` does. This adds to "Records mirror library results". Verified by `records_convert_field_by_field`.
 
 #### Scenario: Broken consumer from Swift
@@ -172,6 +181,7 @@ Each `keptBack` entry of the FFI `UpdateAllPlan` SHALL carry the library's `Held
 - **THEN** the fork's `keptBack` entry has `reason` `noLongerReplaces(original)` and `message` `no longer replaces ORIGINAL`
 
 ### Requirement: Tag warnings in records
+**ID**: ffi-bindings-tag-warnings-in-records
 The warnings of moved and retracted release tags SHALL reach the host: `RevisionChange.warnings` for `update ID`, and the `warnings` of each `UpdateAllPlan.unchanged` entry for `update all`. This adds to "Records mirror library results". Verified by `records_convert_field_by_field`.
 
 #### Scenario: Retracted release from Swift
@@ -179,6 +189,7 @@ The warnings of moved and retracted release tags SHALL reach the host: `Revision
 - **THEN** the package is in `unchanged` with the warning `installed release ID@V no longer exists on the origin`
 
 ### Requirement: Catalog verification in records
+**ID**: ffi-bindings-catalog-verification-in-records
 FFI records SHALL carry every field protected catalogs add: `CheckReport.catalogVerified`, the status `upstreamNotInCatalog` with `CheckRow.originLatest`, `CatalogOverview.verified`, `RevisionChange.detached`, `UnchangedReason.notInCatalog(version)` and `UnchangedReason.catalogUnavailable(reason)`; `update(id, target, detach)` SHALL take the detach flag (default `false`). Verified by `records_convert_field_by_field`.
 
 #### Scenario: Verified catalog from Swift
@@ -190,6 +201,7 @@ FFI records SHALL carry every field protected catalogs add: `CheckReport.catalog
 - **THEN** the returned `RevisionChange.detached` names the catalog location, and a later `update(id, .recorded)` without a detach on a protected package that stays returns `unchangedReason` `notInCatalog(version)` when the origin is ahead of the catalog
 
 ### Requirement: Major and pre-release flags in records
+**ID**: ffi-bindings-major-and-pre-release-flags-in-records
 FFI records SHALL carry the version flags of the library results: `RevisionChange.major`, `major` on each `UpdateAllPlan` update entry, and `major` and `prerelease` on each `CheckReport` row. This adds to "Records mirror library results" and "Check report record". Verified by `records_convert_field_by_field`.
 
 #### Scenario: Major update from Swift
@@ -201,6 +213,7 @@ FFI records SHALL carry the version flags of the library results: `RevisionChang
 - **THEN** the host's `CheckReport` row has `major` true and `prerelease` `2.1.0-rc.1`
 
 ### Requirement: SSH setting in ManagerOptions
+**ID**: ffi-bindings-ssh-setting-in-manageroptions
 `ManagerOptions` SHALL carry `customSsh` (the library's `Options.custom_ssh`), used for every git command of the opened workspace, and `authCheck(source, customSsh)` and `check(root, catalog, customSsh)` SHALL take the same setting, so a host decides once whether its environment brings its own SSH command. Verified by `records_convert_field_by_field`.
 
 #### Scenario: Host with its own SSH command
@@ -208,6 +221,7 @@ FFI records SHALL carry the version flags of the library results: `RevisionChang
 - **THEN** gitpm passes no SSH command of its own and git uses `GIT_SSH`, as `authCheck` does
 
 ### Requirement: Link capability and status cross the library boundary
+**ID**: ffi-bindings-link-capability-and-status-cross-the-library-boundary
 **BREAKING**: library and FFI SHALL expose the link operation, structured link descriptors in state/list, and link disposition with optional available version and discovery problem in check/update/update-all. Removal plans SHALL distinguish workspace entries from external targets. Link mode SHALL remain visible when availability is unknown or another problem occurs. CLI SHALL only render library results, without inferring mode or implementing version comparison or discovery policy.
 
 #### Scenario: Host discovers a release for a link
@@ -223,6 +237,7 @@ FFI records SHALL carry the version flags of the library results: `RevisionChang
 - **THEN** the CLI explicitly reports version 0.4.0 available and that the package is dev-linked and was not updated
 
 ### Requirement: Native author operations
+**ID**: ffi-bindings-native-author-operations
 The free functions `init(directory, name, InitOptions)`, `commit(directory, version, package)` and `setRemote(directory, url)` SHALL call the same scaffold operations as the CLI, without opening a workspace. Options, result fields and library errors SHALL cross the boundary unchanged.
 
 #### Scenario: Author input and result records
@@ -243,6 +258,7 @@ The free functions `init(directory, name, InitOptions)`, `commit(directory, vers
 - **THEN** the FFI preserves the library's invalid-version error
 
 ### Requirement: Native catalog writers
+**ID**: ffi-bindings-native-catalog-writers
 The free functions `catalogRegister(location, source, reference, package, build, customSsh)` and `catalogUpdate(location, sourcesFile, customSsh)` SHALL use the CLI's library operations with explicit locations. They SHALL preserve library validation, SSH policy, complete publication and update results, without opening a workspace.
 
 #### Scenario: Catalog input and result records
@@ -263,6 +279,7 @@ The free functions `catalogRegister(location, source, reference, package, build,
 - **THEN** it receives the same library refusal as the CLI
 
 ### Requirement: Command coverage checks native exports
+**ID**: ffi-bindings-command-coverage-checks-native-exports
 The command coverage test SHALL compare every entry of the CLI `COMMANDS` table with the FFI mapping, without author or catalog-writer exceptions. It SHALL verify that mapped functions exist and carry UniFFI export annotations (directly or on their implementation block). Group entries such as `catalog` and `dependency` SHALL map to their native read or edit API.
 
 #### Scenario: A command lacks a native export

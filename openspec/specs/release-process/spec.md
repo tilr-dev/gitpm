@@ -7,6 +7,7 @@ Defines how gitpm itself is developed and released: the dev/main branch flow, re
 ## Requirements
 
 ### Requirement: Branch flow
+**ID**: release-process-branch-flow
 Changes SHALL reach `main` only through a pull request from a task branch off `main`, and nothing SHALL be released from `main`: on the owner's explicit instruction a release branch `release/X.Y` is cut from a commit of `main`, and its fixes SHALL land in `main` first and then be cherry-picked. These rules live in the GitHub rulesets `main`, `release branches` and `release tags` (`gh api repos/OWNER/REPO/rulesets`) and in `.github/dependabot.yml`.
 
 #### Scenario: Protected branches and tags
@@ -34,6 +35,7 @@ Changes SHALL reach `main` only through a pull request from a task branch off `m
 - **AND** the fix is merged into `main` through a pull request first and then cherry-picked into `release/0.6`
 
 ### Requirement: Required CI checks
+**ID**: release-process-required-ci-checks
 Every pull request into `main` or `release/**`, every merge queue group (`merge_group`) and every push to `release/**` SHALL run the checks `fmt + clippy`, `test`, `msrv (core crate)`, `cargo-deny` and `gitleaks`, with tools pinned by version and SHA-256 and actions pinned by commit. A push to `main` SHALL NOT run them. The check names SHALL NOT depend on the event; only `test` SHALL run a fast tier, on pull requests into `main`.
 
 #### Scenario: Check commands
@@ -65,6 +67,7 @@ Every pull request into `main` or `release/**`, every merge queue group (`merge_
 - **AND** `test` runs the full tier, as release branches have no merge queue
 
 ### Requirement: Lockstep crates
+**ID**: release-process-lockstep-crates
 `gitpm`, `gitpm-cli` and `gitpm-ffi` SHALL share one version. CI SHALL set their manifest versions, local `gitpm` dependency versions and workspace lockfile entries from the selected tag before publication or artifact builds, without committing version changes. `gitpm-ffi` SHALL remain unpublished.
 
 #### Scenario: Release PR contents
@@ -74,6 +77,7 @@ Every pull request into `main` or `release/**`, every merge queue group (`merge_
 - **AND** locked builds use these versions without changing unrelated dependencies
 
 ### Requirement: Prebuilt binaries
+**ID**: release-process-prebuilt-binaries
 Each stable release and RC prerelease SHALL attach CLI archives for both Apple and Linux architectures and a universal macOS FFI archive with matching Swift bindings, each with a SHA-256 sidecar. Native CLI builds MUST check their version against the tag. Apple builds MUST use strict release mode. Uploads MUST verify checksums and require successful CLI and Apple builds. Build jobs SHALL be read-only; only the asset upload job SHALL receive release asset write permission.
 
 #### Scenario: CLI archive contents
@@ -97,6 +101,7 @@ Each stable release and RC prerelease SHALL attach CLI archives for both Apple a
 - **THEN** the asset upload job does not run
 
 ### Requirement: Scoped security-check exceptions
+**ID**: release-process-scoped-security-check-exceptions
 Security-check exceptions SHALL identify a specific confirmed finding and document
 its reason. A synthetic credential used only by a local test server MAY be ignored
 by its gitleaks fingerprint. An unmaintained transitive dependency MAY have an
@@ -116,6 +121,7 @@ secrets and advisories SHALL remain subject to the existing checks.
 - **AND** the exception is removed once an upstream update removes basic-toml
 
 ### Requirement: Specification change authorization on main
+**ID**: release-process-specification-change-authorization-on-main
 Pull requests into main SHALL pass spec-change using the shared checker and read-only task credential to enforce intake Spec scope and Dan's authorization. PR authorization SHALL run only from the trusted pull_request_target workflow in main, never from candidate code. On merge_group checks_requested, the workflow SHALL report success as spec-change without repeating PR authorization; queue admission requires green PR checks.
 
 #### Scenario: Existing specification is changed without authorization
@@ -242,6 +248,7 @@ Pull requests into main SHALL pass spec-change using the shared checker and read
 - **AND** PR authorization still runs on pull_request_target and fails for unauthorized specification changes
 
 ### Requirement: Specification merge readiness diagnostics on main
+**ID**: release-process-specification-merge-readiness-diagnostics-on-main
 Before fetching a pull request test merge for specification authorization, the trusted check SHALL read the pull request through the GitHub API with pull-requests read permission. It SHALL distinguish a conflict with main from a pending or stale merge result, and SHALL inspect candidate Git objects without executing candidate code.
 
 #### Scenario: Pull request conflicts with main
@@ -274,6 +281,7 @@ Before fetching a pull request test merge for specification authorization, the t
 - **AND** coverage includes a pending result becoming current, an immediate conflict, a stale API head becoming current, and stale results reaching the deadline
 
 ### Requirement: Specification authorization respects requirement boundaries
+**ID**: release-process-specification-authorization-respects-requirement-boundaries
 The specification change checker SHALL end a requirement's ownership at a Markdown heading of the same or higher level. A trailing section outside requirements SHALL NOT be attributed to the preceding requirement.
 
 #### Scenario: Add a requirement before an unchanged trailing section
@@ -291,6 +299,7 @@ The specification change checker SHALL end a requirement's ownership at a Markdo
 - **THEN** the checker still requires modify authorization for the existing requirement
 
 ### Requirement: Shared release branch orchestration
+**ID**: release-process-shared-release-branch-orchestration
 The release workflow SHALL delegate release-line version selection, tag validation and GitHub Release creation to `tilr-dev/.github/.github/workflows/release-branch.yml`, pinned by the same immutable commit in `uses` and `workflow-sha`. Callers SHALL retain artifact builds and publication, serialize release runs without cancellation, and trigger on `release/**` branch pushes and `v*` tag pushes excluding `v*-rc.*`.
 
 #### Scenario: A release branch is pushed
@@ -327,6 +336,7 @@ The release workflow SHALL delegate release-line version selection, tag validati
 - **THEN** the tag trigger excludes it
 
 ### Requirement: CI scans secrets in the checked commit's history only
+**ID**: release-process-ci-scans-secrets-in-the-checked-commit-s-history-only
 The `gitleaks` CI check SHALL scan every commit reachable from the checked-out
 HEAD, with redacted findings, and SHALL exclude commits reachable only from other
 fetched branches. It MUST retain full checkout history and use
@@ -345,6 +355,7 @@ fetched branches. It MUST retain full checkout history and use
 - **THEN** the `gitleaks` check fails with a redacted finding
 
 ### Requirement: A release tag is the release
+**ID**: release-process-a-release-tag-is-the-release
 A stable tag `vX.Y.Z` created by the owner through `bin/release` SHALL trigger a GitHub Release and publication of `gitpm` followed by `gitpm-cli`. The shared workflow MUST validate that the tagged commit belongs to the matching `release/X.Y` branch before publication. The tag SHALL select the version independently of commit types; pull request titles SHALL NOT require Conventional Commits.
 
 #### Scenario: Stable tag on its release line
@@ -366,6 +377,7 @@ A stable tag `vX.Y.Z` created by the owner through `bin/release` SHALL trigger a
 - **THEN** no release is created and nothing is published
 
 ### Requirement: Nightly CI run
+**ID**: release-process-nightly-ci-run
 CI SHALL run every check with the full test tier on `main` once a night and on a manual run (`workflow_dispatch`). Build caches SHALL be saved only where pull requests can restore them: the merge queue SHALL NOT save them, and the nightly run on `main` keeps them warm. A nonrequired Ubuntu `itests` job SHALL additionally run the complete Dagger suite on nightly `main`, manual runs and pushes to `release/**` only, with bounded compilation and test concurrency.
 
 #### Scenario: Nightly run

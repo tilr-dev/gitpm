@@ -7,6 +7,7 @@ Defines the `gitpm` command-line client (crate `gitpm-cli`): commands, settings 
 ## Requirements
 
 ### Requirement: Command set
+**ID**: cli-command-set
 The CLI SHALL offer exactly the commands of its full usage (`gitpm --help`), each specified in the capability named in the scenario "Command list", and no aliases.
 
 #### Scenario: Command list
@@ -42,6 +43,7 @@ The CLI SHALL offer exactly the commands of its full usage (`gitpm --help`), eac
 - **THEN** package selectors and replacement arguments are UUIDs, authoring uses `init NAME --into DIR`, and forking uses `fork UUID [UUID...] --into DIR` without `--ns`
 
 ### Requirement: Settings come from flags, environment, defaults
+**ID**: cli-settings-come-from-flags-environment-defaults
 The CLI SHALL resolve `--root DIR` / `GITPM_ROOT` (default `./gitpm-workspace`), `--catalog LOC` / `GITPM_CATALOG` (no default), `--sources FILE` / `GITPM_SOURCES` (default `./sources.txt`), flag first. There SHALL be no config file; `PM_*` variables SHALL be ignored. Verified by `custom_ssh_is_shared_by_auth_install_catalog_and_check`, `gitpm_variables_set_root_catalog_and_sources`, `legacy_pm_variables_are_ignored`, `defaults_are_relative_to_the_current_directory`.
 
 #### Scenario: SSH variables for auth check
@@ -53,6 +55,7 @@ The CLI SHALL resolve `--root DIR` / `GITPM_ROOT` (default `./gitpm-workspace`),
 - **THEN** the workspace is `./gitpm-workspace`
 
 ### Requirement: Commands that need a catalog say so
+**ID**: cli-commands-that-need-a-catalog-say-so
 Catalog commands (`catalog show`, `catalog links`, `catalog update`, `catalog register`) and `install-catalog` SHALL fail without a catalog with `COMMAND needs a catalog: pass --catalog DIR_OR_JSON_OR_URL or set GITPM_CATALOG` (a CLI usage error without `Error kind`) and create nothing; `check` works without one. A given location SHALL be passed to the library unchanged, also for `install`. Verified by `catalog_commands_name_the_missing_catalog_and_create_nothing`.
 
 #### Scenario: Catalog command without a catalog
@@ -69,6 +72,7 @@ Catalog commands (`catalog show`, `catalog links`, `catalog update`, `catalog re
 - **THEN** it prints the check table from each package's origin and exits 0
 
 ### Requirement: Option validation
+**ID**: cli-option-validation
 Before calling the library the CLI SHALL refuse syntax errors: unknown, repeated or misplaced options, conflicting options, values outside a fixed set and wrong argument counts. Usage errors SHALL omit `Error kind` and end with `; use --help` where applicable. The library SHALL check domain combinations. Verified by `usage_errors_name_the_problem_and_create_nothing`.
 
 #### Scenario: Ref, dev and release
@@ -94,6 +98,7 @@ Before calling the library the CLI SHALL refuse syntax errors: unknown, repeated
 - **AND** `--from` outside `fork`, and `--dry-run` outside `update all`/`sync-dist`, are refused as misplaced options
 
 ### Requirement: One output line per affected package
+**ID**: cli-one-output-line-per-affected-package
 Every workspace-mutating command (`install`, `install-catalog`, `download`, `download-catalog`, `update`, `update all`, `rollback`, `enable`, `disable`, `forget`, `restore`, `uninstall`, `replace`, `replace-resolve`, `sync-dist`) SHALL print one line per affected package in the form `ID <verb> …` (scenario "Single-package verbs"), built from the library result alone without reading state, and SHALL NOT print `OK:` lines. Other commands print what their capability specifies.
 
 #### Scenario: Other author and catalog commands
@@ -117,6 +122,7 @@ Every workspace-mutating command (`install`, `install-catalog`, `download`, `dow
 - **THEN** the lines are `ORIGINAL replaced by FORK V [(as ORIGINAL V')] for: consumers` and `ORIGINAL switched back from FORK (…)` (exact variants in fork-replacement), built from the `ReplacementPlan`; the `fork` and `commit` lines are specified in fork-replacement and authoring
 
 ### Requirement: JSON output for state and catalog
+**ID**: cli-json-output-for-state-and-catalog
 `list` SHALL print the library's list view (`list_with`, raw state plus `resolved`) as pretty JSON; each `resolved[]` entry SHALL always have the fields of plugin-metadata ("Reported shape") and omit the empty optional ones (`catalog` is set only for protected packages). `catalog links` SHALL print the library's `CatalogLinks` (`{schema, directories}`, as FFI `catalogLinks`), `catalog register` JSON. Verified by `list_reports_metadata_present_or_absent_and_filters_by_provides`.
 
 #### Scenario: Filter by service
@@ -136,6 +142,7 @@ Every workspace-mutating command (`install`, `install-catalog`, `download`, `dow
 - **THEN** its `resolved[]` entry has `catalog` (only protected packages have it) and `list` shows nothing else about catalogs
 
 ### Requirement: Warnings go to stderr
+**ID**: cli-warnings-go-to-stderr
 The CLI SHALL print every warning a library result carries (ignored metadata keys, skipped release tags, and the dist report's `unmanaged` paths and `skipped` packages, dist "Mutating results carry the dist report") to stderr as `Warning: …` lines; it SHALL NOT derive warnings from anything but the result. Verified by `any_mutating_command_reconciles_the_whole_dist`.
 
 #### Scenario: Skipped tag on install
@@ -147,6 +154,7 @@ The CLI SHALL print every warning a library result carries (ignored metadata key
 - **THEN** stderr contains the same `Warning: skipped release tag NAME: reason` line, taken from `RevisionChange.skipped` (`update ID`) or `UpdateAllPlan.skipped` (`update all`, also for packages that stay unchanged or kept back)
 
 ### Requirement: Errors and exit codes
+**ID**: cli-errors-and-exit-codes
 On failure the CLI SHALL print `Error: MESSAGE` to stderr, for a library error also `Error kind: KIND` (and one `  - item` line per lost item of `local_changes` outside update and rollback, or `has_dependents`) and, where a gitpm command helps, one `Hint: …` line naming it; usage errors print no kind. It SHALL exit with status 1 on failure, 0 on success. Verified by `uninstall_without_tty_refuses_and_lists_lost_work_including_stash`, `update_all_local_work_prints_the_library_message_unchanged`.
 
 #### Scenario: Unknown ID
@@ -166,6 +174,7 @@ On failure the CLI SHALL print `Error: MESSAGE` to stderr, for a library error a
 - **THEN** stderr names `app`, lists the modified file as `  - …` and prints `Error kind: has_dependents`, from the one library error
 
 ### Requirement: Help
+**ID**: cli-help
 `gitpm --help`, `-h`, `help` or no arguments SHALL print the full usage; `gitpm COMMAND --help` (or `-h`) SHALL print only that command's usage block; an unknown command SHALL fail with `unknown command: X; use --help`. Every command SHALL have a usage block. Verified by `command_help_prints_only_that_command`, `help_names_the_binary_and_removed_commands_are_unknown` and `tests::every_command_has_a_usage_block`.
 
 #### Scenario: Command help
@@ -173,6 +182,7 @@ On failure the CLI SHALL print `Error: MESSAGE` to stderr, for a library error a
 - **THEN** only the init usage block is printed and the exit status is 0
 
 ### Requirement: Version string
+**ID**: cli-version-string
 `gitpm --version` (or `-V`) SHALL print `gitpm VERSION`; a build from a Git checkout of this repository (one that tracks `crates/gitpm-cli/build.rs`) whose HEAD is not at a tag matching `v[0-9]*` SHALL print `gitpm VERSION-dev+SHORTHASH`. Packaged builds (crates.io, release binaries) SHALL print the plain version. Verified by `version_tests::version_starts_with_the_package_version` and the CI smoke test.
 
 #### Scenario: Dev build
@@ -181,6 +191,7 @@ On failure the CLI SHALL print `Error: MESSAGE` to stderr, for a library error a
 - **AND** `0.5.0-dev+0b146cf` is a SemVer pre-release and sorts below `0.5.0` although it was built after it; that is intended: a dev build is not that release
 
 ### Requirement: Prompts only on a TTY
+**ID**: cli-prompts-only-on-a-tty
 The CLI SHALL prompt (`[y/N]`, on stderr) only when stdin is a terminal for uninstall with lost work. Without a TTY and unless `--force`, it SHALL call the library unconfirmed, which refuses as install-uninstall specifies. A declined prompt is a CLI error without `Error kind` (exit status 1). Library calls never prompt. Replacement SHALL never prompt.
 
 #### Scenario: Uninstall prompt stream
@@ -192,6 +203,7 @@ The CLI SHALL prompt (`[y/N]`, on stderr) only when stdin is a terminal for unin
 - **THEN** the CLI returns the library error without asking for or reading confirmation
 
 ### Requirement: The library owns domain behavior
+**ID**: cli-the-library-owns-domain-behavior
 The CLI SHALL delegate domain validation, dependency resolution and workspace mutations to the library, limiting itself to argv/environment parsing, presentation, hints and terminal prompts. Equivalent CLI and library operations SHALL produce the same package state and deployed bytes. Verified by `workspace::every_operation_rejects_invalid_ids_without_changes`.
 
 #### Scenario: Equivalent lifecycle through CLI and library
@@ -203,6 +215,7 @@ The CLI SHALL delegate domain validation, dependency resolution and workspace mu
 - **THEN** the library applies the same domain guards as a CLI caller, without relying on CLI validation: for example, every operation refuses an invalid package ID with `invalid_id` and changes nothing
 
 ### Requirement: Catalog command group
+**ID**: cli-catalog-command-group
 The CLI SHALL provide the catalog operations as subcommands of `gitpm catalog`: `show` (text overview), `links` (JSON links of one level), `update [--sources FILE]` (generate from Git release tags) and `register GIT_SOURCE --ref REF [--package ID] [--build-url URL --build-sha256 SHA]` (one committed version). Each SHALL behave and print as its operation does under the `catalog` spec.
 
 #### Scenario: Generate a catalog with the group name
@@ -214,6 +227,7 @@ The CLI SHALL provide the catalog operations as subcommands of `gitpm catalog`: 
 - **THEN** the release is added and printed as pretty JSON
 
 ### Requirement: Catalog subcommands need a catalog
+**ID**: cli-catalog-subcommands-need-a-catalog
 Every `catalog` subcommand SHALL need a catalog location; without `--catalog` or `GITPM_CATALOG` it SHALL fail with `catalog SUB needs a catalog: pass --catalog DIR_OR_JSON_OR_URL or set GITPM_CATALOG` and create nothing.
 
 #### Scenario: Missing catalog names the subcommand
@@ -225,6 +239,7 @@ Every `catalog` subcommand SHALL need a catalog location; without `--catalog` or
 - **THEN** the command fails with `invalid_argument`, because HTTP(S) catalogs are read-only; the library message names no command and the CLI adds the `gitpm catalog update` hint; nothing is uploaded
 
 ### Requirement: Catalog group usage and errors
+**ID**: cli-catalog-group-usage-and-errors
 `gitpm catalog --help` SHALL print the usage blocks of every catalog subcommand, and `gitpm catalog SUB --help` only that subcommand's block. Bare `gitpm catalog` and an unknown word after `catalog` SHALL fail before opening a workspace or catalog, as SHALL wrong argument counts or misplaced options, naming the two-word command (for example `--sources requires catalog update`).
 
 #### Scenario: Unknown subcommand
@@ -244,6 +259,7 @@ Every `catalog` subcommand SHALL need a catalog location; without `--catalog` or
 - **THEN** it fails with `--sources requires catalog update`
 
 ### Requirement: Replacement dependency conflict guidance
+**ID**: cli-replacement-dependency-conflict-guidance
 A failed `replace ORIGINAL --with PROVIDER` with a dependency conflict SHALL suggest explicit replacement checking and resolution using the supplied original and provider IDs.
 
 #### Scenario: Missing dependencies with a configured catalog

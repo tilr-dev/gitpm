@@ -7,6 +7,7 @@ Defines package-to-package dependencies: the requirement syntax, PubGrub resolut
 ## Requirements
 
 ### Requirement: Requirement syntax
+**ID**: dependencies-requirement-syntax
 `dependencies` SHALL map package IDs to npm-style ranges: a bare full version `1.2.3` (or `=1.2.3`) is exact; `^`, `~`, the comparators `>`, `>=`, `<`, `<=` (space-separated: AND) and `*` work as in npm. A pre-release satisfies a range only when a comparator names a pre-release of its MAJOR.MINOR.PATCH. Other syntax SHALL be refused with `invalid_manifest`. Keys MUST be valid IDs (`invalid_id`) other than the own ID (`invalid_manifest`). Verified by `deps::requirements_follow_npm_semantics`.
 
 #### Scenario: Range forms
@@ -42,6 +43,7 @@ Defines package-to-package dependencies: the requirement syntax, PubGrub resolut
 - **THEN** the manifest is refused with `invalid_manifest`; the author writes `>=1.3.0 <2.0.0` or `^1`
 
 ### Requirement: Install resolves dependencies
+**ID**: dependencies-install-resolves-dependencies
 Install and `update ID` SHALL resolve dependencies with PubGrub: installed packages stay at their versions; missing ones SHALL be installed from the configured catalog in the same transaction, recorded with its location only when it is verified (catalog); a protected package takes them from its own verified catalog (updates). Without a catalog (single source for that case) only installed packages SHALL satisfy dependencies, and a missing one SHALL fail with `dependency_conflict` naming it.
 
 #### Scenario: Dependency pulled from the catalog
@@ -55,6 +57,7 @@ Install and `update ID` SHALL resolve dependencies with PubGrub: installed packa
 - **AND** the message notes "no catalog configured"; `update all` keeps such a package back instead (updates); this is covered by `direct_install_without_catalog_names_the_missing_dependency`
 
 ### Requirement: Disabled packages and dependencies
+**ID**: dependencies-disabled-packages-and-dependencies
 A disabled package SHALL NOT satisfy a direct dependency of a package that is or becomes active in `install`, `install-catalog`, `update ID`, `enable`, `rollback` and `restore`: each SHALL fail with `dependency_conflict` ("DEP is disabled; enable it"), unless forced (`install --force`, `enable --force`). `update all`, `list` and `check` SHALL count a disabled provider as not satisfying it. Verified by `disabled_packages_satisfy_no_dependency` and the tests the scenarios name.
 
 #### Scenario: Dependency on a disabled package in list
@@ -82,6 +85,7 @@ A disabled package SHALL NOT satisfy a direct dependency of a package that is or
 - **THEN** `install`, `enable`, `update`, `rollback` and `restore` of `app` succeed; `lib` is reported broken (`only_direct_dependencies_must_be_active`)
 
 ### Requirement: Conflicts are explained
+**ID**: dependencies-conflicts-are-explained
 Unsatisfiable dependencies SHALL fail with `dependency_conflict` carrying the solver's explanation that names the packages involved. Cycles between installed packages SHALL resolve normally. Verified by `deps::solver_explains_conflicts_naming_both_consumers` and `deps::solver_accepts_cycles_and_reports_missing_packages`.
 
 #### Scenario: Two consumers disagree
@@ -89,6 +93,7 @@ Unsatisfiable dependencies SHALL fail with `dependency_conflict` carrying the so
 - **THEN** install fails with `dependency_conflict` and the message names `a`, `b` and `lib`
 
 ### Requirement: Updates keep dependents working
+**ID**: dependencies-updates-keep-dependents-working
 Update and rollback SHALL refuse with `dependency_conflict` when the new version breaks an installed dependent; new dependencies of an update SHALL be installed in the same transaction. The joint solve of `update all` (kept-back packages, no downgrades) is specified in updates, and the dependency checks of `replace` (the replacing package's own dependencies must stay satisfiable, else `dependency_conflict`) in fork-replacement. Verified by `cycles_resolve_and_updates_keep_dependents_working`.
 
 #### Scenario: Breaking update
@@ -96,6 +101,7 @@ Update and rollback SHALL refuse with `dependency_conflict` when the new version
 - **THEN** the update fails with `dependency_conflict` and lib stays at 1.x
 
 ### Requirement: Dependents guard removal
+**ID**: dependencies-dependents-guard-removal
 Single source for `has_dependents`: `disable`, `forget` and `uninstall` SHALL refuse with it unless forced exactly when a consumer's dependency would break: one resolving to the package directly, or through a binding ORIGINAL does not take over (installed, enabled, matching version). `dependents` and `UninstallPlan.dependents` SHALL name exactly those consumers. Verified by `dependents_guard_disable_forget_and_uninstall` and `removing_an_active_fork_guards_only_consumers_the_original_breaks`.
 
 #### Scenario: Uninstall a replacing package with consumers
@@ -124,6 +130,7 @@ Single source for `has_dependents`: `disable`, `forget` and `uninstall` SHALL re
 - **THEN** removal is allowed and broken consumers are reported; returning through replace ORIGINAL --with ORIGINAL has no force bypass
 
 ### Requirement: Broken consumers are reported, not enforced
+**ID**: dependencies-broken-consumers-are-reported-not-enforced
 After a forced removal, already broken consumers SHALL be reported (in `list` dependency entries, `check` "Unsatisfied dependency" lines and as skipped in `update all`) but SHALL NOT block unrelated operations; `update all` SHALL leave them at their installed revision, out of its solve, and SHALL never install a dependency that was removed with force for them. Verified by `update_all_skips_broken_consumers_and_never_reinstalls`.
 
 #### Scenario: Unrelated install after forced removal
@@ -135,6 +142,7 @@ After a forced removal, already broken consumers SHALL be reported (in `list` de
 - **THEN** the other packages are updated, `app` is in `unchanged` with reason `broken_dependency` (`dependency cfbc4d17-8707-5571-853d-c9136a7f9f21 is not installed`), `lib` is not installed again, and `list` and `check` still report `app`'s dependency unsatisfied
 
 ### Requirement: State keeps dependency edges
+**ID**: dependencies-state-keeps-dependency-edges
 State SHALL keep each package's dependency edges (the `packages.<id>.dependencies` field of the record in workspace-layout), and `list` SHALL report for each dependency the package that provides it (the replacing package when ORIGINAL is bound), its version and whether it is satisfied, plus each package's `dependents`.
 
 #### Scenario: list after install
@@ -142,6 +150,7 @@ State SHALL keep each package's dependency edges (the `packages.<id>.dependencie
 - **THEN** `list` shows `app`'s dependency on `lib` as satisfied by `lib` 1.2.0 and `lib`'s `dependents` contains `app`
 
 ### Requirement: enable needs active dependencies
+**ID**: dependencies-enable-needs-active-dependencies
 `enable ID` SHALL refuse with `dependency_conflict` naming every direct dependency no active package satisfies (missing, disabled, replaced away, other version) and SHALL NOT enable dependencies itself; `enable ID --force` SHALL enable it anyway (the consumer is reported broken, "Broken consumers are reported, not enforced"). An already enabled package is not checked. Verified by `enable_refuses_inactive_dependencies_unless_forced` and `dropping_a_binding_checks_the_original_s_dependencies`.
 
 #### Scenario: Disabled dependency

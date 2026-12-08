@@ -7,6 +7,7 @@ Defines forking an installed package into an author repository under a new names
 ## Requirements
 
 ### Requirement: Fork copies an installed package
+**ID**: fork-replacement-fork-copies-an-installed-package
 `fork ID [ID...] --into DIR` SHALL Git-clone the recorded installation source with history at installed revisions, into a new repository with a fresh UUID for every package and every package name preserved. It SHALL leave the installation unchanged, set the source as `upstream`, accept only installed IDs without `--from`, and exclude local installation work.
 
 #### Scenario: Fork one package
@@ -28,6 +29,7 @@ Defines forking an installed package into an author repository under a new names
 - **THEN** fork fails with `invalid_argument` listing the available packages and leaves no destination
 
 ### Requirement: Fork requires explicit namespace and destination
+**ID**: fork-replacement-fork-requires-explicit-namespace-and-destination
 `fork` SHALL require explicit `--into DIR` and SHALL NOT accept `--ns`. DIR MUST be new, outside the workspace and the source repository, without `..`. Existing destinations SHALL be refused unchanged. A failed fork SHALL remove directories it created.
 
 #### Scenario: Removed namespace option
@@ -65,6 +67,7 @@ Defines forking an installed package into an author repository under a new names
 - **THEN** the fork succeeds with a generated UUID and the preserved package name
 
 ### Requirement: Fork metadata
+**ID**: fork-replacement-fork-metadata
 The fork manifest SHALL get `forkOf` `{id, version, commit, source}` and `replaces` `{id, version}` from its revision of the cloned source (the installed revision for installed packages from that source, the starting revision for other packages); with `--from`, all packages SHALL record the resolved commit; `source` SHALL be the recorded source or canonicalized explicit source. Metadata and unknown keys SHALL be kept. HEAD SHALL be attached to a new branch `fork` (`fork-2`, … when taken).
 
 #### Scenario: Fork manifest
@@ -73,6 +76,7 @@ The fork manifest SHALL get `forkOf` `{id, version, commit, source}` and `replac
 - **AND** metadata keys are carried unchanged; this is covered by `metadata::fork_and_commit_carry_the_metadata_unchanged`
 
 ### Requirement: Fork output names the next steps
+**ID**: fork-replacement-fork-output-names-the-next-steps
 The CLI SHALL print the fork lines, a `gitpm packages DIR` inspection command and a hint for `gitpm dependency` edits before one `gitpm commit DIR NEW_VERSION` command to release all repository packages with one tag, then the explicit `gitpm install DIR ID` and `gitpm replace ORIGINAL --with ID` commands per package, and for a new fork `gitpm remote DIR GIT_URL`.
 
 #### Scenario: Next steps after fork
@@ -80,6 +84,7 @@ The CLI SHALL print the fork lines, a `gitpm packages DIR` inspection command an
 - **THEN** the output contains `Next steps (choose the packages to install and replace):` followed by the package inspection command and dependency editing hint and the commit, install and replace commands
 
 ### Requirement: Replacement is explicit and global
+**ID**: fork-replacement-replacement-is-explicit-and-global
 `replace ORIGINAL --with FORK` (`Manager::replace`) SHALL set `state.replacements[ORIGINAL] = FORK`, so consumers resolve ORIGINAL at FORK's `replaces.version`. Before mutation it SHALL check the resulting active workspace. Only the provider's transitive dependencies and active consumers' requirements on ORIGINAL SHALL block it. Failure SHALL leave state, clones and dist unchanged. Replace SHALL NOT install or enable dependencies or have a confirmation or force bypass.
 
 #### Scenario: Fork with unsatisfiable dependencies
@@ -115,6 +120,7 @@ The CLI SHALL print the fork lines, a `gitpm packages DIR` inspection command an
 - **THEN** the consumer resolves through the replacement binding and its manifest and recorded dependency keys remain the original UUID; no consumer references are rewritten
 
 ### Requirement: Compatibility is checked by versions only
+**ID**: fork-replacement-compatibility-is-checked-by-versions-only
 Consumers whose requirement the provider's declared version does not satisfy SHALL be listed in `ReplacementPlan.incompatible`, and replace SHALL fail with `incompatible_replacement`. Compatibility SHALL be checked from metadata, without running package code. There SHALL be no confirm parameter, TTY prompt or `--force` for replace.
 
 #### Scenario: Incompatible consumer without a TTY
@@ -126,6 +132,7 @@ Consumers whose requirement the provider's declared version does not satisfy SHA
 - **THEN** the CLI rejects the option without changing the workspace
 
 ### Requirement: Self-replacement and cycles are refused
+**ID**: fork-replacement-self-replacement-and-cycles-are-refused
 `replace ORIGINAL --with ORIGINAL` SHALL remove the replacement binding, rather than create a self-binding. Replacement cycles SHALL be refused with `invalid_argument`: when FORK is itself replaced, ORIGINAL already replaces another package, or FORK depends on ORIGINAL.
 
 #### Scenario: Cycle
@@ -133,6 +140,7 @@ Consumers whose requirement the provider's declared version does not satisfy SHA
 - **THEN** replace fails with `invalid_argument` and changes nothing
 
 ### Requirement: Switching back
+**ID**: fork-replacement-switching-back
 Returning to the original SHALL be ordinary `replace ORIGINAL --with ORIGINAL`, removing its binding with the same workspace consistency check and atomicity as forward replacement. ORIGINAL MUST be installed and enabled. The old fork SHALL stay installed and enabled. There SHALL be no separate `--back`, `switch_back` or `switch_back_plan`, no confirmation and no force bypass.
 
 #### Scenario: Return to original
@@ -164,6 +172,7 @@ Returning to the original SHALL be ordinary `replace ORIGINAL --with ORIGINAL`, 
 - **THEN** it refuses without changes or a force bypass; absent originals use not_installed and version-incompatible consumers use incompatible_replacement
 
 ### Requirement: Active fork rules
+**ID**: fork-replacement-active-fork-rules
 Single source for bindings when a package leaves or changes. Disabling, forgetting or uninstalling an active fork SHALL drop its binding and deploy ORIGINAL's `dist/` in the same transaction when ORIGINAL is active then (guards: dependencies). A fork update SHALL keep declaring `replaces`. Uninstalling or forgetting the original SHALL keep the binding. A replacing package is always enabled ("Binding to a disabled package"). Verified by `a_binding_to_a_disabled_fork_is_invalid_state`.
 
 #### Scenario: Binding to a disabled package
@@ -188,6 +197,7 @@ Single source for bindings when a package leaves or changes. Disabling, forgetti
 - **THEN** it is still replaced by the fork until `replace c19e4ca3-3f37-5b79-8e3c-b87c6ec12cb9 --with c19e4ca3-3f37-5b79-8e3c-b87c6ec12cb9`
 
 ### Requirement: check shows fork upstream
+**ID**: fork-replacement-check-shows-fork-upstream
 For a fork, `check` SHALL add `upstream {id, base, latest, newer, source, problem}`: the original's latest release against the version the fork started from, taken from the catalog when it lists the original, otherwise from the release tags of `forkOf.source` (`source` `catalog` or `origin`); without either, `latest` is unknown. Verified by `check_shows_fork_upstream_and_other_catalogs` and `check::fork_upstream_from_fork_of_source`.
 
 #### Scenario: Original has a newer release
@@ -203,6 +213,7 @@ For a fork, `check` SHALL add `upstream {id, base, latest, newer, source, proble
 - **THEN** `upstream.problem` says why and `check` prints `ce6c8a3b-b2f8-5391-8ef8-4cbb7873f5d4: fork of 7e6e8392-7be8-55ae-bd03-2b430b1c5d59 (base 1.0.0); original: unreachable (PROBLEM)`
 
 ### Requirement: Replacement plans carry what the output needs
+**ID**: fork-replacement-replacement-plans-carry-what-the-output-needs
 `ReplacementPlan` returned by `replace_plan` and `replace` SHALL carry `original`, `provider`, `version`, `current`, `consumers`, `incompatible` and `installed_version`, allowing output without another state read. `replace_check` SHALL additionally report workspace dependency issues and missing dependency installation candidates in its consistency report.
 
 #### Scenario: Switch back
@@ -222,6 +233,7 @@ For a fork, `check` SHALL add `upstream {id, base, latest, newer, source, proble
 - **THEN** planning refuses with not_installed rather than returning a plan to drop the binding
 
 ### Requirement: Fork preserves source submodules
+**ID**: fork-replacement-fork-preserves-source-submodules
 A fork SHALL preserve submodules outside dist as Git links at their recorded commits with the corresponding `.gitmodules` configuration, including when a requested package comes from an older installed revision. The user SHALL be able to populate them with `git submodule update --init`; package files SHALL NOT be exported through archive.
 
 #### Scenario: Source submodule
@@ -229,6 +241,7 @@ A fork SHALL preserve submodules outside dist as Git links at their recorded com
 - **THEN** its fork retains the gitlink and configuration and initializing it checks out the recorded submodule commit
 
 ### Requirement: Fork installs committed dist
+**ID**: fork-replacement-fork-installs-committed-dist
 Forking SHALL keep the existing installation model: install the fork's committed package dist without automatically building sources or enabling dev mode. Installation SHALL be a separate explicit `install` operation after the author explicitly releases the fork with `commit`; `fork` itself SHALL only prepare the editable repository. Replacement SHALL be a separate explicit `replace` operation.
 
 #### Scenario: Install a fork with dist
@@ -251,6 +264,7 @@ Forking SHALL keep the existing installation model: install the fork's committed
 - **THEN** `e66d8976-2209-50e5-abaf-9360c0a03411` remains unchanged and `e4e7959f-6315-5611-a719-75c5c2a920e3` is not automatically installed
 
 ### Requirement: Fork isolates source and destination state
+**ID**: fork-replacement-fork-isolates-source-and-destination-state
 With `--from SOURCE`, fork SHALL clone the explicit source without reading or locking a workspace, exclude uncommitted source edits, and reject destinations inside a local source. Without `--from`, fork SHALL exclude local installation work and use only the recorded source at installed revisions. It SHALL reject unsupported recorded sources and existing destinations without changing the installation or an existing destination.
 
 #### Scenario: Unsupported recorded source
@@ -271,6 +285,7 @@ With `--from SOURCE`, fork SHALL clone the explicit source without reading or lo
 - **AND** one commit `Fork A, B as c03512e7-72ca-5ded-bf03-46cf85e45b85, 78e03c22-1ef1-5de5-a1c5-1c0c3c3d81d3` records all renamed packages without running user hooks
 
 ### Requirement: Explicit workspace replacement check
+**ID**: fork-replacement-explicit-workspace-replacement-check
 `Manager::replace_check(original, replacement)` SHALL check the proposed active workspace without mutations. It SHALL return the replacement plan, all unsatisfied dependencies with consumer and requirement, and missing dependencies for the proposed provider's closure. Catalog candidates MAY supply missing dependencies, including transitives; installed versions SHALL remain fixed. Unrelated existing breakage SHALL be diagnostic only. Existing update `check` is unchanged.
 
 #### Scenario: Missing plugin
@@ -290,6 +305,7 @@ With `--from SOURCE`, fork SHALL clone the explicit source without reading or lo
 - **THEN** check reports the mismatch without changing installed versions
 
 ### Requirement: Explicit missing dependency resolution
+**ID**: fork-replacement-explicit-missing-dependency-resolution
 `Manager::replace_resolve(original, replacement)` SHALL recompute the check under lock and transactionally install missing dependencies only for the proposed provider and its transitive dependencies. It SHALL NOT update or enable installed packages or apply the binding. Unsatisfiable replacement constraints SHALL refuse without changes. Replace SHALL recheck current state.
 
 #### Scenario: Check resolve replace
@@ -309,6 +325,7 @@ With `--from SOURCE`, fork SHALL clone the explicit source without reading or lo
 - **THEN** resolve and replace refuse without changing files, installing dependencies or enabling packages
 
 ### Requirement: Explicit fork release preserves upstream tags
+**ID**: fork-replacement-explicit-fork-release-preserves-upstream-tags
 A fork SHALL retain inherited upstream tags. Releasing the fork with `commit DIR NEW_VERSION` SHALL create one repository release tag only for a new version. An existing `vVERSION` tag SHALL cause `version_conflict` without replacing that tag or installing any fork package.
 
 #### Scenario: Fork retains upstream release tags

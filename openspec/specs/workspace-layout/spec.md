@@ -7,6 +7,7 @@ Defines the on-disk workspace a `Manager` owns: its folders, `state.json` and it
 ## Requirements
 
 ### Requirement: Workspace folders
+**ID**: workspace-layout-workspace-folders
 A workspace SHALL contain `state.json` (packages, replacements, forgotten records), `dist/<uuid>` (active deployed output), `repos/<source-key>` (bare source stores), `worktrees/<uuid>` (detached Git package worktrees), and `.pm-txn` only during transactions or recovery. `repos/` and `worktrees/` SHALL exist only while needed. Verified by `workspace::open_creates_the_workspace_layout_and_lock`.
 
 #### Scenario: A command on a missing workspace root
@@ -37,6 +38,7 @@ A workspace SHALL contain `state.json` (packages, replacements, forgotten record
 - **THEN** opening does not migrate, consult or automatically remove its clones, and new Git installs use only `repos/`
 
 ### Requirement: Foreign directories are refused
+**ID**: workspace-layout-foreign-directories-are-refused
 Opening a non-empty directory (one holding anything but `.DS_Store` and gitpm's own staged state `.state.json-<pid>-<counter>.tmp`, see "Workspace folders") that has no `state.json` SHALL fail with `workspace` ("refusing nonempty directory without state.json") and change nothing inside that directory (its parent folder and the workspace lock file beside it may already exist). Single source for a corrupt `state.json`: it SHALL block every operation with `invalid_data` and MUST NOT be overwritten.
 
 #### Scenario: Pointing the workspace at a project folder
@@ -61,6 +63,7 @@ Verified by `workspace::open_ds_store_with_other_content_is_refused`.
 - **THEN** opening fails with `workspace` and changes nothing inside it
 
 ### Requirement: State format versions
+**ID**: workspace-layout-state-format-versions
 `state.json` SHALL carry `"format": 1` and keep installed packages under `packages`. Other or missing formats SHALL fail with `unsupported` without rewriting or migration. Before the first public release, changes SHALL stay in format 1 without backward compatibility. Later, only changes gitpm from the previous public release would misread SHALL cause a bump. Verified by `model::state_format_other_than_current_is_refused`.
 
 #### Scenario: Release format bump
@@ -81,6 +84,7 @@ Verified by `workspace::open_ds_store_with_other_content_is_refused`.
 - **THEN** opening the state fails with `unsupported`
 
 ### Requirement: Installed package record
+**ID**: workspace-layout-installed-package-record
 Each `state.json` `packages.<id>` managed record SHALL hold `source`, `name`, `current`, at most one `previous`, `enabled`, and optional `mode`, `forkOf`, `dependencies`, `replaces`, `catalog`, `clone`, `path`, `metadata`. Revisions hold `version` and `commit`; `previous` retains mode. Links follow "Link record format". Git worktree paths SHALL derive from UUID; `path` selects the package folder inside that tree. Builds SHALL own no worktree. Verified by `model::state_round_trips_byte_for_byte`.
 
 #### Scenario: Fresh install has no previous revision
@@ -116,6 +120,7 @@ Each `state.json` `packages.<id>` managed record SHALL hold `source`, `name`, `c
 - **THEN** its record is keyed only by UUID without an alias hint; format remains 1 and legacy scoped records are refused without migration
 
 ### Requirement: Replacements and forgotten records
+**ID**: workspace-layout-replacements-and-forgotten-records
 `state.json` SHALL keep `replacements` (the replacement bindings ORIGINAL → FORK, global for the workspace; rules in fork-replacement) and `forgotten` (records of every forgotten package, same format as `packages.<id>`, with a source-keyed bare repository and package worktree, or retained build output; lifecycle in install-uninstall and multi-package-repos).
 
 #### Scenario: Forgetting a package of a shared clone
@@ -127,6 +132,7 @@ Each `state.json` `packages.<id>` managed record SHALL hold `source`, `name`, `c
 - **THEN** `forgotten.d135a7cf-1c63-549a-93cb-8f89656b2ced` keeps its record, including `catalog`, `enabled` and mode, and its bare repository and worktree stay
 
 ### Requirement: Downgrade is not protected
+**ID**: workspace-layout-downgrade-is-not-protected
 A workspace SHALL be usable only by a gitpm that writes its state format, in either direction. README SHALL list the state format of each release and say that a workspace of another format is re-created (its packages installed again), never migrated.
 
 #### Scenario: Documented downgrade boundary
@@ -134,6 +140,7 @@ A workspace SHALL be usable only by a gitpm that writes its state format, in eit
 - **THEN** it lists the state format per gitpm release and says that a workspace of another format is refused with `unsupported`
 
 ### Requirement: Options are validated before anything is created
+**ID**: workspace-layout-options-are-validated-before-anything-is-created
 `Manager::open_with` SHALL validate its root path and Options (for example the catalog location, catalog "A configured catalog location must exist") before it creates the workspace root, its folders, `state.json` or the lock file; a refusal SHALL leave the file system unchanged. Verified by `workspace::open_with_validates_options_before_creating_anything`.
 
 #### Scenario: Invalid options on a new root
@@ -141,6 +148,7 @@ A workspace SHALL be usable only by a gitpm that writes its state format, in eit
 - **THEN** opening fails, and neither `new-ws` nor `.new-ws.lock` exists afterwards
 
 ### Requirement: Unified Git clone identity
+**ID**: workspace-layout-unified-git-clone-identity
 Every Git package record SHALL include a source-derived `clone` key for a bare repository under `repos/`; `path` SHALL identify its folder within its package worktree and be absent for a root package. Clone-free build records SHALL remain valid without a clone key. A retained clone SHALL be reusable when switching a build back to Git without requiring the build commit to remain on the origin.
 
 #### Scenario: Git clone identity
@@ -158,6 +166,7 @@ Every Git package record SHALL include a source-derived `clone` key for a bare r
 - **THEN** the build has no worktree, necessary Git objects remain reachable in the bare repository, and returning to Git creates a worktree at the target revision
 
 ### Requirement: State distinguishes external links from managed revisions
+**ID**: workspace-layout-state-distinguishes-external-links-from-managed-revisions
 State SHALL support explicit link records with canonical absolute package and installation-folder paths, enabled status, a validated manifest snapshot and release-discovery source when available. Link records MUST NOT claim their contents equal an installed commit or the external repository is a managed clone.
 
 #### Scenario: Record a live folder
@@ -169,6 +178,7 @@ State SHALL support explicit link records with canonical absolute package and in
 - **THEN** state keeps its last validated manifest snapshot until an explicit validated relink refreshes it
 
 ### Requirement: Link record format
+**ID**: workspace-layout-link-record-format
 A link record SHALL hold `mode` as `{"link": {"packageRoot": PATH, "target": PATH}}`, optional validated `mode.link.discovery` provenance, plus `source` (when available), `enabled`, `version` (declared), `dependencies`, `metadata` and optional validated top-level `replaces` in the managed-record format. It MUST NOT hold `current`, `previous`, `clone`, `path`, `catalog` or `forkOf`.
 
 #### Scenario: Link record fields
@@ -180,6 +190,7 @@ A link record SHALL hold `mode` as `{"link": {"packageRoot": PATH, "target": PAT
 - **THEN** state retains the validated top-level offer until an explicit validated relink refreshes the manifest snapshot under existing dependency and replacement checks
 
 ### Requirement: Linked fork discovery preserves validated provenance
+**ID**: workspace-layout-linked-fork-discovery-preserves-validated-provenance
 A fork link SHALL record its validated `forkOf` snapshot as `mode.link.discovery.forkOf`, with the same field shapes and source validation as package-manifest. Check and update SHALL use this snapshot for original-upstream discovery until validated relink refreshes it, without rereading external manifest edits into state.
 
 #### Scenario: Fork manifest changed outside gitpm
@@ -195,6 +206,7 @@ A fork link SHALL record its validated `forkOf` snapshot as `mode.link.discovery
 - **THEN** successful validation refreshes the recorded discovery snapshot and subsequent check and update use the refreshed original-upstream provenance
 
 ### Requirement: Link records follow the workspace format policy
+**ID**: workspace-layout-link-records-follow-the-workspace-format-policy
 Link record schema changes SHALL follow workspace-layout "State format versions": format 1 in place before the first public release; later bumps only under its release-milestone policy. No migration or compatibility reader SHALL be added. Foreign formats SHALL be refused with `unsupported` unchanged; README SHALL document workspace recreation.
 
 #### Scenario: Old workspace reader
@@ -206,6 +218,7 @@ Link record schema changes SHALL follow workspace-layout "State format versions"
 - **THEN** its forgotten record retains link identity and target without treating the author's repository as a retained managed clone
 
 ### Requirement: Workspaces are isolated
+**ID**: workspace-layout-workspaces-are-isolated
 Every public workspace operation SHALL take an explicit root, directly or through a Manager or FFI handle. CLI workspace commands SHALL accept `--root`; the documented default MAY remain. State, clones, deployed files, builds, transactions and locks SHALL belong to the selected root. Operations SHALL NOT change another workspace's state or files. Repository-only operations SHALL use explicit repository paths without opening an implicit workspace.
 
 #### Scenario: Preparing a second workspace
@@ -225,6 +238,7 @@ Every public workspace operation SHALL take an explicit root, directly or throug
 - **THEN** it operates on that path without opening a default workspace
 
 ### Requirement: Package worktrees are created on demand
+**ID**: workspace-layout-package-worktrees-are-created-on-demand
 Only a current Git installation SHALL own a package worktree, retained while forgotten. A build-only install SHALL create neither a worktree nor an unnecessary bare repository. Switching a Git installation to a build SHALL remove its worktree while retaining objects required for offline Git rollback. Legacy checked-out source clones SHALL NOT be migrated or automatically removed when opening a workspace.
 
 #### Scenario: Fresh prebuilt install
@@ -240,6 +254,7 @@ Only a current Git installation SHALL own a package worktree, retained while for
 - **THEN** the transition refuses with `local_changes` and preserves refs and state, without guarding the sibling worktree's HEAD or files
 
 ### Requirement: Moved and copied workspaces keep usable worktrees
+**ID**: workspace-layout-moved-and-copied-workspaces-keep-usable-worktrees
 On open, a Manager SHALL repair stale Git links between existing managed checkouts and admin directories under the workspace lock, after journal recovery and state validation. This maintenance SHALL derive pairs from installed and forgotten state at the selected root and preserve checkout contents, HEAD, state and the source workspace.
 
 #### Scenario: Copied workspace

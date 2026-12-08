@@ -7,6 +7,7 @@ Defines the workspace folder `dist/`, the deployed output a host loads: which pa
 ## Requirements
 
 ### Requirement: dist holds exactly the active packages
+**ID**: dist-dist-holds-exactly-the-active-packages
 The deployed folder `dist/<uuid>/` SHALL exist exactly when the package is active: installed, enabled and not replaced by another package. A host SHALL be able to load every package folder under `dist/` without consulting gitpm state while no transaction is committing (see the scenario). Verified by `dist_active.rs` (CLI) tests.
 
 #### Scenario: Host reads during a commit
@@ -22,6 +23,7 @@ The deployed folder `dist/<uuid>/` SHALL exist exactly when the package is activ
 - **THEN** `dist/d135a7cf-1c63-549a-93cb-8f89656b2ced/` does not exist, `dist/8f0b16d1-526c-56fd-bdae-b6b991bbcb76/` does, and `d135a7cf-1c63-549a-93cb-8f89656b2ced` stays `enabled: true` with `active: false` in `list`
 
 ### Requirement: Deploys copy the committed tree
+**ID**: dist-deploys-copy-the-committed-tree
 Managed Git deploys SHALL copy committed manifest-selected output (default `<path>/dist`; `"."`: `<path>`) from Git objects, never the working tree. Builds SHALL deploy cached verified output without Git/network. Both SHALL preserve nested folders and executable bits. Links follow "Linked deployments expose the author installation folder".
 
 Verified by `every_deploy_copies_the_committed_tree_with_nested_files_and_exec_bits`.
@@ -49,6 +51,7 @@ Verified by `every_deploy_copies_the_committed_tree_with_nested_files_and_exec_b
 - **THEN** its verified local output is deployed without Git or network access
 
 ### Requirement: A revision without dist is refused
+**ID**: dist-a-revision-without-dist-is-refused
 A Git revision without its declared output folder (default dist/) SHALL fail with invalid_manifest, never deploying an empty folder. Catalog builds SHALL use archive output without requiring that folder in Git. gitpm SHALL NOT run builds.
 
 Verified by `workspace::a_revision_without_dist_is_never_deployed_empty` and `packages::invalid_package_sets_are_refused`.
@@ -62,6 +65,7 @@ Verified by `workspace::a_revision_without_dist_is_never_deployed_empty` and `pa
 - **THEN** installation deploys the verified build without accessing that commit
 
 ### Requirement: Replace removes the original's dist
+**ID**: dist-replace-removes-the-original-s-dist
 `replace ORIGINAL --with FORK` SHALL remove `dist/ORIGINAL/` and SHALL NOT copy anything of FORK into it; `dist/FORK/` stays. Its preconditions (FORK installed, enabled and declaring `replaces`) are specified in fork-replacement ("Replacement is explicit and global"). Verified by `replace_removes_the_original_dist_and_back_restores_it_from_the_clone`.
 
 #### Scenario: Replace
@@ -69,6 +73,7 @@ Verified by `workspace::a_revision_without_dist_is_never_deployed_empty` and `pa
 - **THEN** `dist/d135a7cf-1c63-549a-93cb-8f89656b2ced/` is removed and `dist/8f0b16d1-526c-56fd-bdae-b6b991bbcb76/` still holds the fork's files
 
 ### Requirement: Switching back redeploys the original
+**ID**: dist-switching-back-redeploys-the-original
 `replace ORIGINAL --with ORIGINAL` SHALL deploy `dist/ORIGINAL/` again from ORIGINAL's clone at its installed commit (and package folder), without a checkout of a shared clone; the former replacing package stays deployed while it is installed and enabled.
 
 #### Scenario: Back to the original
@@ -76,6 +81,7 @@ Verified by `workspace::a_revision_without_dist_is_never_deployed_empty` and `pa
 - **THEN** `dist/d135a7cf-1c63-549a-93cb-8f89656b2ced/` is deployed again and `dist/8f0b16d1-526c-56fd-bdae-b6b991bbcb76/` remains
 
 ### Requirement: Enable and disable deploy and remove
+**ID**: dist-enable-and-disable-deploy-and-remove
 `disable ID` SHALL remove `dist/ID/` (for an active replacing package also drop the binding and deploy ORIGINAL when it is active then) and `enable ID` SHALL deploy it again from the clone. Their guards are specified in dependencies ("Dependents guard removal", "enable needs active dependencies"); this requirement covers only `dist/`. Verified by `disable_removes_and_enable_restores_also_around_a_replacement`.
 
 #### Scenario: Disable and enable
@@ -91,6 +97,7 @@ Verified by `workspace::a_revision_without_dist_is_never_deployed_empty` and `pa
 - **THEN** `dist/app/` is not created
 
 ### Requirement: Inactive packages change state and clone only
+**ID**: dist-inactive-packages-change-state-and-clone-only
 `download`, and `install`, `update` and `rollback` of a replaced or disabled package, SHALL change state and clone only; its deployed folder SHALL appear only on `replace ORIGINAL --with ORIGINAL` or `enable`. Verified by `update_and_rollback_of_a_replaced_package_leave_dist_alone_until_back`, `installing_a_package_that_is_replaced_deploys_nothing` and `workspace::download_records_disabled_packages_and_dependencies`.
 
 #### Scenario: Update of a replaced package
@@ -102,6 +109,7 @@ Verified by `workspace::a_revision_without_dist_is_never_deployed_empty` and `pa
 - **THEN** `d135a7cf-1c63-549a-93cb-8f89656b2ced` is recorded disabled, its clone exists and `dist/d135a7cf-1c63-549a-93cb-8f89656b2ced/` does not
 
 ### Requirement: Forget, restore and uninstall settle dist
+**ID**: dist-forget-restore-and-uninstall-settle-dist
 `forget ID` and `uninstall ID` SHALL remove `dist/ID/` (forget keeps the clone) and `restore ID` SHALL deploy it. When disabling, uninstalling or forgetting drops a replacement binding, the original is deployed again in the same transaction (rule in fork-replacement, "Active fork rules"; guard in dependencies, "Dependents guard removal"). Verified by `lifecycle_and_three_removal_levels`.
 
 #### Scenario: Forget removes and restore deploys
@@ -109,6 +117,7 @@ Verified by `workspace::a_revision_without_dist_is_never_deployed_empty` and `pa
 - **THEN** `dist/d135a7cf-1c63-549a-93cb-8f89656b2ced/` is removed by the first and deployed again by the second
 
 ### Requirement: Every mutating command reconciles all of dist
+**ID**: dist-every-mutating-command-reconciles-all-of-dist
 Every mutating command (install, `install-catalog`, `download`, `download-catalog`, update, `update all`, rollback, replace, `replace ORIGINAL --with ORIGINAL`, enable, disable, forget, restore, uninstall, `sync-dist`) SHALL, inside its transaction, deploy the missing deployed folders of active packages and remove those of inactive known packages. An existing deployed folder of an active package MUST NOT be rewritten. Verified by `any_mutating_command_reconciles_the_whole_dist`.
 
 #### Scenario: Repeated install
@@ -120,6 +129,7 @@ Every mutating command (install, `install-catalog`, `download`, `download-catalo
 - **THEN** the disabled package's `dist/` is removed in the same transaction
 
 ### Requirement: Unknown paths are left alone
+**ID**: dist-unknown-paths-are-left-alone
 Folders under `dist/` that belong to no known package SHALL be left untouched and reported (the CLI warns on stderr). A foreign symlink or file at `dist/<uuid>` SHALL be reported the same way (in `unmanaged`) and nothing SHALL be written through it; an active package at such a path SHALL be listed in `skipped` with the reason. A recorded linked deployment's managed leaf symlink follows the linked deployment rules. Verified by `a_uuid_path_that_is_not_a_folder_blocks_nothing_else`.
 
 #### Scenario: Namespace path that is a file
@@ -136,6 +146,7 @@ Folders under `dist/` that belong to no known package SHALL be left untouched an
 - **THEN** a mutating command leaves it and the CLI prints `Warning: dist/custom belongs to no known package or is not a folder; left as it is`
 
 ### Requirement: Undeployable packages do not block others
+**ID**: dist-undeployable-packages-do-not-block-others
 An active package whose clone or installed commit is missing SHALL be skipped by reconciliation so it does not block an unrelated command; the CLI SHALL warn `Warning: ID: dist not deployed (REASON)`. Any other deploy error SHALL fail the command. Verified by `a_missing_clone_is_reported_and_blocks_only_its_own_dist` and `skipped_dists_say_structurally_whether_the_clone_is_missing`.
 
 #### Scenario: Clone deleted by hand
@@ -147,6 +158,7 @@ An active package whose clone or installed commit is missing SHALL be skipped by
 - **THEN** the first warning ends `; uninstall or forget ID to drop its record`, the second has no advice
 
 ### Requirement: Read-only commands never change dist
+**ID**: dist-read-only-commands-never-change-dist
 `list` and `check` SHALL NOT reconcile or deploy anything in `dist/`, and neither opens the workspace (no lock, no crash recovery; transactions-locking, "Workspace lock"), so an interrupted commit is completed only by the next command that opens it.
 
 #### Scenario: list on a 0.4 workspace
@@ -162,6 +174,7 @@ An active package whose clone or installed commit is missing SHALL be skipped by
 - **THEN** `list` reports `state.json` as it is and leaves `.pm-txn/` and `dist/` alone
 
 ### Requirement: sync-dist repairs dist explicitly
+**ID**: dist-sync-dist-repairs-dist-explicitly
 `gitpm sync-dist [--dry-run]` (`Manager::sync_dist`, `sync_dist_plan`, FFI `syncDist`/`syncDistPlan`) SHALL perform only the reconciliation, report each package deployed (`ID deployed to dist/ID`) or removed (`ID removed from dist/ID`; `would be …` with `--dry-run`) and sync every package it can. When an active package stays undeployed, `sync_dist` SHALL then fail with `not_deployed`, carrying the report; what it synced stays. Verified by `sync_dist_repairs_a_tree_written_by_an_older_gitpm`.
 
 #### Scenario: Package that cannot be deployed
@@ -177,6 +190,7 @@ An active package whose clone or installed commit is missing SHALL be skipped by
 - **THEN** it prints the `would be deployed to` / `would be removed from` lines and `Nothing was changed (--dry-run).` and changes nothing; `sync_dist_plan` lists undeployable packages in `skipped` and does not fail
 
 ### Requirement: Empty parent folders are removed
+**ID**: dist-empty-parent-folders-are-removed
 Removing a package SHALL also remove its empty managed UUID folders and unused `worktrees/` and `repos/` roots. Verified by `removal_leaves_no_empty_namespace_or_clone_folders`.
 
 #### Scenario: Last package of a namespace
@@ -188,6 +202,7 @@ Removing a package SHALL also remove its empty managed UUID folders and unused `
 - **THEN** its `dist/<uuid>/` and `worktrees/<uuid>/` entries and unused `worktrees/` and `repos/` are absent and `dist/` remains
 
 ### Requirement: Mutating results carry the dist report
+**ID**: dist-mutating-results-carry-the-dist-report
 Every mutating library operation SHALL return, inside its result, the reconciliation report of its transaction: `deployed`, `removed`, `unmanaged` (paths under `dist/` left alone) and `skipped` (active packages not deployed, each with its reason). The library SHALL NOT print it; the CLI turns `unmanaged` and `skipped` into warnings (cli, "Warnings go to stderr") and an FFI host reads the same fields. Verified by `workspace::mutating_results_carry_the_dist_report`.
 
 #### Scenario: Unknown folder in an install result
@@ -199,6 +214,7 @@ Every mutating library operation SHALL return, inside its result, the reconcilia
 - **THEN** the enable result's dist report lists the package in `skipped` with the reason `clone missing`
 
 ### Requirement: Repeating enable and disable is idempotent
+**ID**: dist-repeating-enable-and-disable-is-idempotent
 When dependency and replacement guards permit it, repeating enable or disable SHALL succeed with CLI exit 0, preserving workspace state and clone bytes. Already reconciled deployed files SHALL remain byte-identical; otherwise the operation SHALL reconcile dist as required by "Every mutating command reconciles all of dist".
 
 #### Scenario: Repeat enable
@@ -214,6 +230,7 @@ When dependency and replacement guards permit it, repeating enable or disable SH
 - **THEN** the operation reconciles dist and restores that folder, preserving workspace state and clone bytes
 
 ### Requirement: Linked deployments expose the author installation folder
+**ID**: dist-linked-deployments-expose-the-author-installation-folder
 For link records, gitpm SHALL deploy `dist/<id>` as a symlink to the author-owned installation folder. It SHALL use the same `plugin.json.dist` folder selection as managed install: `"dist"` by default, or the configured package-relative folder (`"."` selects the package root). gitpm MUST NOT build, watch, copy or change its contents.
 
 #### Scenario: Uncommitted author edits
@@ -225,6 +242,7 @@ For link records, gitpm SHALL deploy `dist/<id>` as a symlink to the author-owne
 - **THEN** `dist/<id>` resolves to that folder and exposes the new output without gitpm executing a build or watcher
 
 ### Requirement: Linked deployments follow activity without owning their target
+**ID**: dist-linked-deployments-follow-activity-without-owning-their-target
 Enable, disable, replacement, forget, restore, uninstall and reconciliation SHALL create or remove the linked package's deployed entry according to the existing active-package rules. They MUST NOT require a managed clone for a link record or delete or modify its external target. Missing linked folders SHALL be reported structurally as not deployed, with the link mode retained, and unrelated packages SHALL remain operable under the existing reconciliation rules.
 
 #### Scenario: Disable and enable a link
@@ -240,6 +258,7 @@ Enable, disable, replacement, forget, restore, uninstall and reconciliation SHAL
 - **THEN** reconciliation reports the blocked link as not deployed with its descriptor, without traversing the blocked entry or preventing the independent change
 
 ### Requirement: Symlinks and submodules in dist
+**ID**: dist-symlinks-and-submodules-in-dist
 Symlinks SHALL fail with `unsupported`; gitlinks SHALL become empty folders without fetching, with a path-naming warning to commit built files instead.
 
 Verified by `a_submodule_in_dist_deploys_an_empty_folder`.
@@ -253,6 +272,7 @@ Verified by `a_submodule_in_dist_deploys_an_empty_folder`.
 - **THEN** install (and every other deploy) succeeds with an empty `dist/<id>/vendor/` folder and warns that `dist/vendor` is a Git submodule whose files will not be installed, probably a mistake; commit built files to dist instead of a submodule
 
 ### Requirement: Missing output diagnostics
+**ID**: dist-missing-output-diagnostics
 Messages SHALL name the missing folder and detection context below; substitute the declared path for dist in default messages. With buildRequired, errors SHALL explain that a committed build result is required and name buildCommand when supplied.
 
 Verified by `declared_output_missing_required_build_is_actionable_and_atomic`.

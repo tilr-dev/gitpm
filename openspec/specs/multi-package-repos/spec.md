@@ -7,6 +7,7 @@ Defines multi-package repositories: the `gitpm.json` package list at the reposit
 ## Requirements
 
 ### Requirement: gitpm.json lists package folders
+**ID**: multi-package-repos-gitpm-json-lists-package-folders
 A `gitpm.json` `{"packages": [PATTERNS]}` at the repository root SHALL list package folders as relative `/`-separated patterns where `*` matches within one segment. Invalid patterns and unknown keys SHALL be refused with `invalid_manifest`; `*` SHALL never match a hidden folder. Without `gitpm.json` the repository root SHALL be the only package (the root package); with it, a manifest at the repository root is not a package. Verified by `packages::patterns_match_segment_by_segment`.
 
 #### Scenario: Invalid pattern
@@ -19,6 +20,7 @@ A `gitpm.json` `{"packages": [PATTERNS]}` at the repository root SHALL list pack
 - **THEN** the packages are `packages/store` and `packages/theme`
 
 ### Requirement: Package validity is per package
+**ID**: multi-package-repos-package-validity-is-per-package
 Only the package being installed, updated or registered must be valid at its commit; a defective sibling SHALL NOT block it.
 
 Verified by `workspace::a_defective_sibling_does_not_block_a_package`.
@@ -28,6 +30,7 @@ Verified by `workspace::a_defective_sibling_does_not_block_a_package`.
 - **THEN** the install succeeds
 
 ### Requirement: Repository releases
+**ID**: multi-package-repos-repository-releases
 All packages of a repository SHALL share one version and the single release tag `vVERSION` (package-ids, "Release tag names"). The package set SHALL be read from `gitpm.json` at the tagged commit so a package may move between releases. A tag whose commit lacks the selected package ID SHALL be ignored without a warning and SHALL NOT be a broken release of that package (package-ids). Legacy `ID@VERSION` tags and other non-release tags SHALL be ignored without a warning.
 
 #### Scenario: Newest tag lacks its package
@@ -43,6 +46,7 @@ All packages of a repository SHALL share one version and the single release tag 
 - **THEN** it is a release of each listed package, and install, update and `catalog update` discover it
 
 ### Requirement: Choosing a package at install
+**ID**: multi-package-repos-choosing-a-package-at-install
 `install REPO ID` (or `--package ID`) SHALL install one package. Without an ID a repository with several packages SHALL be refused with `invalid_argument` and the list of its packages, as SHALL an ID that is not a package of the repository; one with a single listed package needs none; a repository release tag passed with `--ref vVERSION` SHALL NOT select a package by itself. Verified by `installing_a_monorepo_without_a_package_id_lists_the_packages`.
 
 #### Scenario: Missing package ID
@@ -50,6 +54,7 @@ All packages of a repository SHALL share one version and the single release tag 
 - **THEN** it fails with `invalid_argument` (`repository has 2 packages at commit …; choose one by ID: 76a9b591-60f3-5c7f-9e1c-31648fc73bfd (packages/store), f851f609-bb81-52d6-bfef-33798624782c (packages/theme)`)
 
 ### Requirement: One shared clone per source
+**ID**: multi-package-repos-one-shared-clone-per-source
 Root and nested Git packages of one source SHALL share a bare repository at `repos/<name>-<hash of the source>`. State SHALL record `clone` and, for nested packages, `path`; only the committed manifest output relative to that path SHALL be deployed. The bare repository SHALL be removed only with its last installed or forgotten user, guarding lost work then. Fetching mirrors origin tags (package-ids).
 
 Verified by `two_packages_share_one_clone_and_follow_repository_releases`.
@@ -69,6 +74,7 @@ Verified by `two_packages_share_one_clone_and_follow_repository_releases`.
 - **THEN** install refuses with `local_changes`, preserving the local tag, package worktrees and state
 
 ### Requirement: Shared clone HEAD handling
+**ID**: multi-package-repos-shared-clone-head-handling
 A Git package worktree SHALL be clean with HEAD at its recorded current commit before update, rollback, uninstall or restore, regardless of layout or siblings. Lost work SHALL yield `local_changes` under uninstall confirmation rules. Bare HEAD SHALL NOT govern this check. Removing or forgetting one package SHALL NOT move another worktree's HEAD. Shared refs SHALL count as lost work only when removing the bare repository.
 
 #### Scenario: Moved worktree HEAD refuses even at a tagged commit
@@ -96,6 +102,7 @@ A Git package worktree SHALL be clean with HEAD at its recorded current commit b
 - **THEN** operations guarding that package refuse with `local_changes` listing `HeadMoved`, even when another package records that commit
 
 ### Requirement: Keep-alive refs
+**ID**: multi-package-repos-keep-alive-refs
 Bare source repositories SHALL keep `refs/gitpm/<uuid>/current` and `.../previous` for every package that uses them (registered or forgotten, including retained Git current/previous revisions across build transitions), updated with each change and deleted with the package, so history rewrites on the origin, pruned tags or `git gc` never lose an installed or rollback revision. Verified by `installed_revisions_of_a_shared_clone_survive_upstream_rewrites_and_gc`.
 
 #### Scenario: Upstream force-push and gc
@@ -103,6 +110,7 @@ Bare source repositories SHALL keep `refs/gitpm/<uuid>/current` and `.../previou
 - **THEN** `rollback` of each package still finds its previous revision
 
 ### Requirement: Forgotten packages of shared clones
+**ID**: multi-package-repos-forgotten-packages-of-shared-clones
 Forgetting a package of a shared clone SHALL keep a `forgotten` record (format in workspace-layout) that still holds its bare repository and Git worktree; `restore` SHALL record it again under the rules of install-uninstall ("Restore preconditions") and deploy it when active; `uninstall` of the forgotten package SHALL remove the record, its worktree and, if last, the bare repository. Verified by `a_forgotten_shared_package_keeps_its_clone_until_uninstalled`.
 
 #### Scenario: Shared clone gone
@@ -115,6 +123,7 @@ Forgetting a package of a shared clone SHALL keep a `forgotten` record (format i
 - **THEN** it is recorded in state at its recorded revision with its recorded `enabled` flag, and `dist/76a9b591-60f3-5c7f-9e1c-31648fc73bfd/` is deployed when it is enabled
 
 ### Requirement: Root package that moved into a folder
+**ID**: multi-package-repos-root-package-that-moved-into-a-folder
 A root package SHALL keep its source-keyed `repos/<key>` bare repository and its own worktree when a later release moves it into a package folder (`path` set, `clone` unchanged) and SHALL keep updating and forking. Verified by `a_root_package_moved_into_a_folder_keeps_updating_and_forks`.
 
 #### Scenario: Move into packages/
@@ -122,6 +131,7 @@ A root package SHALL keep its source-keyed `repos/<key>` bare repository and its
 - **THEN** `update` succeeds and state records `path` `packages/store` and preserves its `clone` key and worktree identity, so other packages from the same source reuse the clone
 
 ### Requirement: Forking packages of one repository
+**ID**: multi-package-repos-forking-packages-of-one-repository
 `fork ID [ID...]` SHALL accept only installed IDs from one recorded source without `--from`, or IDs from the explicit `--from SOURCE` repository, else `invalid_argument` listing IDs and sources. It SHALL clone the whole repository, retain all files and package layout, and give every package a fresh UUID, preserving its name with `forkOf` and `replaces`. Internal dependencies SHALL retain their original IDs and requirements until explicitly edited. No package subset SHALL be selected.
 
 #### Scenario: Revisions on diverged histories
@@ -142,6 +152,7 @@ A root package SHALL keep its source-keyed `repos/<key>` bare repository and its
 - **THEN** every package at the resolved release or ref is retained with fresh UUIDs and preserved names; internal dependencies are unchanged and all `forkOf.commit` values equal the resolved commit
 
 ### Requirement: Package structure and repository uniqueness
+**ID**: multi-package-repos-package-structure-and-repository-uniqueness
 Every package SHALL need a canonical UUID unique in the repository and a required nonunique name alias, a manifest and a committed package output folder selected by its manifest dist (default dist/) (neither a symlink; the missing package dist message is in dist), and packages MUST NOT nest.
 
 Verified by `packages::invalid_package_sets_are_refused` and `packages::duplicate_uuids_make_both_folders_defective`.
@@ -156,6 +167,7 @@ Verified by `packages::invalid_package_sets_are_refused` and `packages::duplicat
 - **AND** this is covered by `packages::duplicate_uuids_make_both_folders_defective`
 
 ### Requirement: Independent package worktrees
+**ID**: multi-package-repos-independent-package-worktrees
 Each Git package SHALL have its own detached worktree at its recorded current commit.
 
 Verified by `root_to_nested_lifecycle_keeps_one_clone_and_all_owners`.
