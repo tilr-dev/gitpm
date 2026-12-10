@@ -161,3 +161,14 @@ Removing a package worktree SHALL NOT stage a bare repository that is being dele
 - **WHEN** a build updates to another build while a sibling retains the source repository
 - **AND** the build has no worktree registration
 - **THEN** worktree cleanup does not copy or replace the retained bare repository
+
+### Requirement: Sync method follows Git on macOS
+Transaction and atomic-write syncs SHALL use plain `fsync(2)` on macOS, matching Git's default writeout method, and `File::sync_all` on other platforms.
+
+#### Scenario: Writeout on macOS
+- **WHEN** a transaction or atomic write syncs a file or directory on macOS
+- **THEN** it calls `fsync(2)` without requesting a hardware-cache flush through `F_FULLFSYNC`
+
+#### Scenario: Sync on other platforms
+- **WHEN** a transaction or atomic write syncs a file or directory on a platform other than macOS
+- **THEN** it calls `File::sync_all`

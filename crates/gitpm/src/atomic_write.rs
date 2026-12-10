@@ -44,7 +44,7 @@ pub(crate) fn write_atomically(temp_prefix: &Path, path: &Path, bytes: &[u8]) ->
     }
     let result = (|| -> Result<()> {
         file.write_all(bytes)?;
-        file.sync_all()?;
+        sync_file(&file)?;
         drop(file);
         #[cfg(test)]
         if MOUNT_POINT.with_borrow(|mount| {
@@ -55,11 +55,35 @@ pub(crate) fn write_atomically(temp_prefix: &Path, path: &Path, bytes: &[u8]) ->
             return Err(std::io::Error::from(std::io::ErrorKind::CrossesDevices).into());
         }
         fs::rename(&temporary, path)?;
-        fs::File::open(path.parent().unwrap())?.sync_all()?;
+        sync_file(&fs::File::open(path.parent().unwrap())?)?;
         Ok(())
     })();
     if result.is_err() {
         let _ = fs::remove_file(temporary);
     }
     result
+}
+
+#[cfg(all(test, target_os = "macos"))]
+thread_local! {
+    pub(crate) static FSYNC_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn sync_file(file: &fs::File) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+
+    // Match Git's default writeout-only mode on macOS.
+    // SAFETY: The borrowed File keeps this descriptor open for the call.
+    if unsafe { libc::fsync(file.as_raw_fd()) } == -1 {
+        return Err(std::io::Error::last_os_error());
+    }
+    #[cfg(test)]
+    FSYNC_CALLS.set(FSYNC_CALLS.get() + 1);
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn sync_file(file: &fs::File) -> std::io::Result<()> {
+    file.sync_all()
 }

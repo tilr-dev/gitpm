@@ -1349,6 +1349,7 @@ $ gitpm list --provides theme | jq '.resolved[] | {id, title, description, provi
   synced by gitpm: their durability after power loss depends on Git and the OS.
   Workspace creation does not sync ancestor directories. Sync errors for gitpm
   metadata are returned to the caller.
+  On macOS, gitpm uses plain `fsync(2)`, matching Git's default writeout method.
 
 - Not interactive: no printing, prompts, stdin or environment variables. Every path and
   setting is passed explicitly (`Options`, function arguments). The only implicit input

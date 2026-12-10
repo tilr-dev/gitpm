@@ -240,10 +240,25 @@ fn sync_path(path: &Path) -> Result<()> {
             Ok(())
         }
     })?;
-    fs::File::open(path)?.sync_all()?;
+    crate::atomic_write::sync_file(&fs::File::open(path)?)?;
     #[cfg(test)]
     record(DurabilityEvent::Sync(path.into()));
     Ok(())
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn transaction_and_atomic_write_use_fsync() {
+    use crate::atomic_write::{FSYNC_CALLS, write_atomically};
+
+    let temp = crate::test_support::TempDir::new("macos-fsync");
+    let state = temp.join("state.json");
+    FSYNC_CALLS.set(0);
+    write_atomically(&temp.join("state"), &state, b"{}").unwrap();
+    assert_eq!(FSYNC_CALLS.replace(0), 2);
+
+    sync_path(&state).unwrap();
+    assert_eq!(FSYNC_CALLS.replace(0), 1);
 }
 /// Create the workspace without syncing ancestors outside its metadata boundary.
 pub(crate) fn create_workspace_dirs(path: &Path) -> Result<()> {
