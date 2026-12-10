@@ -3890,36 +3890,22 @@ fn replacement_check(
     // Only the proposed provider's closure is solved. Consumers of ORIGINAL
     // contribute version constraints through plan.incompatible, not unrelated deps.
     let roots = BTreeMap::from([(plan.provider.clone(), fixed[&plan.provider].version.clone())]);
-    // The solver pins versions but does not model enabled state. Check installed
-    // providers in the same closure explicitly, following replacement bindings.
-    let mut pending = vec![plan.provider.clone()];
-    let mut visited = BTreeSet::new();
-    let mut inactive = Vec::new();
-    while let Some(id) = pending.pop() {
-        if !visited.insert(id.clone()) {
-            continue;
-        }
-        for dependency in deps::status(&next, &next.packages[&id]) {
-            if let Some(provider) = dependency.provider {
-                if !next.packages[&provider].enabled {
-                    inactive.push(format!("{id}: {}", dependency.problem.unwrap()));
-                }
-                pending.push(provider);
-            }
-        }
-    }
     let (missing, resolution_error) = match deps::solve(&fixed, &roots, catalog) {
-        Ok(missing) => (
+        Ok(missing) => (missing, None),
+        Err(error) => (BTreeMap::new(), Some(error.to_string())),
+    };
+    // The solver pins versions but does not model enabled state. Check installed
+    // providers in the same closure explicitly, following replacement bindings and
+    // the catalog releases selected for missing dependencies.
+    let inactive = disabled_providers(&next, &plan.provider, &missing, catalog)?;
+    let (missing, resolution_error) = if inactive.is_empty() {
+        (
             missing
                 .into_iter()
                 .map(|(id, v)| (id, v.to_string()))
                 .collect(),
-            None,
-        ),
-        Err(error) => (BTreeMap::new(), Some(error.to_string())),
-    };
-    let (missing, resolution_error) = if inactive.is_empty() {
-        (missing, resolution_error)
+            resolution_error,
+        )
     } else {
         (BTreeMap::new(), Some(inactive.join("; ")))
     };
@@ -3929,6 +3915,48 @@ fn replacement_check(
         missing,
         resolution_error,
     })
+}
+
+/// Disabled installed providers in the dependency closure of `root`, as
+/// "CONSUMER: PROVIDER is disabled". The closure passes through the catalog releases
+/// selected for `missing`, so a disabled provider behind a not yet installed
+/// dependency is found before anything is installed.
+fn disabled_providers(
+    state: &State,
+    root: &str,
+    missing: &BTreeMap<String, semver::Version>,
+    catalog: Option<&str>,
+) -> Result<Vec<String>> {
+    let mut pending = vec![root.to_owned()];
+    let mut visited = BTreeSet::new();
+    let mut disabled = Vec::new();
+    while let Some(id) = pending.pop() {
+        if !visited.insert(id.clone()) {
+            continue;
+        }
+        let dependencies = match (state.packages.get(&id), missing.get(&id)) {
+            (Some(installed), _) => installed.dependencies.clone(),
+            (None, Some(version)) => {
+                let location = catalog.require(Error::Catalog, "no catalog configured")?;
+                catalog::lookup(location, &id, Some(&version.to_string()))?
+                    .manifest
+                    .dependencies
+            }
+            (None, None) => continue,
+        };
+        for dependency in dependencies.keys() {
+            match deps::provider(state, dependency) {
+                Some((provider, installed, _)) => {
+                    if !installed.enabled {
+                        disabled.push(format!("{id}: {provider} is disabled"));
+                    }
+                    pending.push(provider.to_owned());
+                }
+                None => pending.push(dependency.clone()),
+            }
+        }
+    }
+    Ok(disabled)
 }
 
 fn replacement_plan(state: &State, original: &str, replacement: &str) -> Result<ReplacementPlan> {
