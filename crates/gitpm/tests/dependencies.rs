@@ -3429,6 +3429,22 @@ fn replacement_resolve_refuses_disabled_transitive_dependencies_without_partial_
     m.uninstall("61cfe0c5-cc76-56a1-8a43-f9ca4faad534", &[], true)
         .unwrap();
     m.disable("9c429448-e9d1-5a4d-93af-f240b2ace3bd").unwrap();
+    // The disabled provider sits behind a release that is not installed yet: check
+    // reports it without proposing an install that resolve would refuse.
+    let check = m
+        .replace_check(
+            "c19e4ca3-3f37-5b79-8e3c-b87c6ec12cb9",
+            "db33e43e-e652-5767-8e21-27fb3cef9723",
+        )
+        .unwrap();
+    assert!(
+        check
+            .resolution_error
+            .as_deref()
+            .unwrap()
+            .contains("9c429448-e9d1-5a4d-93af-f240b2ace3bd is disabled")
+    );
+    assert!(check.missing.is_empty());
     f.refuses("dependency_conflict", || {
         m.replace_resolve(
             "c19e4ca3-3f37-5b79-8e3c-b87c6ec12cb9",
