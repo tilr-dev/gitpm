@@ -5,6 +5,7 @@ use std::{
     collections::BTreeMap,
     fs::File,
     io::{self, BufRead, BufReader, Read},
+    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{ChildStdout, Command, Output, Stdio},
     sync::OnceLock,
@@ -154,6 +155,9 @@ fn output_with_input_within(
         _ => Stdio::piped(),
     };
     let streaming = matches!(stdout, GitStdout::Stream(_));
+    if streaming {
+        command.process_group(0);
+    }
     let mut child = command
         .stdout(stdout_config)
         .stderr(Stdio::piped())
@@ -183,10 +187,21 @@ fn output_with_input_within(
     });
     let deadline = Instant::now() + limit;
     let status = loop {
-        if let Some(status) = child.try_wait()? {
+        // Keep the group's leader unreaped while a descendant might still hold a pipe.
+        let pipes_done = !streaming
+            || (stdout.is_finished()
+                && stderr.is_finished()
+                && writer
+                    .as_ref()
+                    .is_none_or(std::thread::JoinHandle::is_finished));
+        if pipes_done && let Some(status) = child.try_wait()? {
             break status;
         }
         if Instant::now() >= deadline {
+            if streaming {
+                // SAFETY: the child's PID is also the ID of its dedicated process group.
+                unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL) };
+            }
             let _ = child.kill();
             let _ = child.wait();
             if streaming {
@@ -295,7 +310,7 @@ fn write_batch_blobs(reader: &mut impl BufRead, blobs: Vec<(String, PathBuf)>) -
         let copied = io::copy(&mut reader.take(size), &mut file)?;
         let mut separator = [0];
         ensure!(
-            copied == size && reader.read_exact(&mut separator).is_ok() && separator == [b'\n'],
+            copied == size && reader.read_exact(&mut separator).is_ok() && separator == *b"\n",
             Git,
             "git cat-file --batch: incomplete blob {oid}"
         );
