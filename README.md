@@ -1394,6 +1394,10 @@ $ gitpm list --provides theme | jq '.resolved[] | {id, title, description, provi
 
 ## API overview
 
+`Manager::open_with` resolves a relative local `Options.catalog` folder or JSON file
+against the process working directory when the manager opens. Later directory changes
+do not affect which catalog the manager uses.
+
 ```rust
 use gitpm::{Manager, Options};
 

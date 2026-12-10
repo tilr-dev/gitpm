@@ -104,7 +104,6 @@ Published versions SHALL be immutable, with tag `vVERSION` and display `ID@VERSI
 - **WHEN** `--build-url` is `http://…` or the SHA-256 is malformed
 - **THEN** catalog register fails with `catalog` ("build URL must use HTTPS" / "invalid build SHA-256") and no release is published (an empty top-level `catalog.json` may already have been created)
 
-
 #### Scenario: Submodule inside dist
 - **WHEN** the release contains a Git submodule at `dist/vendor`
 - **THEN** publication succeeds, hashing the staged export with an empty `vendor/` directory
@@ -334,3 +333,11 @@ Verified by `declared_output_folders_install_redeploy_and_verify_catalog` and `i
 #### Scenario: Declared folder hashes
 - **WHEN** a Git release selects its root or a custom output folder
 - **THEN** catalog generation and verification hash exactly the same committed files as deployment
+
+### Requirement: Relative manager catalog paths are fixed at open
+
+`Manager::open_with` SHALL resolve a relative local `Options.catalog` folder or JSON file against the process working directory when the manager opens. Subsequent operations on that manager SHALL use the resolved location.
+
+#### Scenario: Host changes working directory after opening a manager
+- **WHEN** a host opens a manager with a relative local catalog location and then changes the process working directory
+- **THEN** browsing and installing from the configured catalog still use the catalog resolved at open

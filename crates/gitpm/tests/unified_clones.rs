@@ -1,34 +1,12 @@
 //! A root package and later nested siblings share one source-keyed workspace clone.
 mod common;
+use common::TempDir;
 use gitpm::{InstallTarget, Manager, scaffold};
 use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
-    sync::atomic::{AtomicU64, Ordering},
 };
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
-struct TempDir(PathBuf);
-impl TempDir {
-    fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "gitpm-unified-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&path).unwrap();
-        Self(fs::canonicalize(path).unwrap())
-    }
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 fn git(repo: &Path, args: &[&str]) -> String {
     let output = Command::new("git")

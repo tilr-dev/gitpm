@@ -56,6 +56,7 @@ enum Activation {
 #[derive(Clone, Debug, Default)]
 pub struct Options {
     /// Catalog location (local folder, JSON file or HTTP(S) URL) for catalog-based operations.
+    /// Relative local paths are resolved against the working directory at manager open.
     pub catalog: Option<String>,
     /// Preserve the SSH transport supplied by the caller's environment.
     pub custom_ssh: bool,
@@ -772,7 +773,7 @@ impl Manager {
     /// Open (and create, if missing) the workspace at `root`. The root path and
     /// `options` are validated first (for example a local catalog location that does not
     /// exist is refused with [`Error::InvalidArgument`]), so a refusal creates nothing.
-    pub fn open_with(root: impl AsRef<Path>, options: Options) -> Result<Self> {
+    pub fn open_with(root: impl AsRef<Path>, mut options: Options) -> Result<Self> {
         let root = std::path::absolute(root)?;
         let file_name = root
             .file_name()
@@ -783,9 +784,10 @@ impl Manager {
         file_name
             .to_str()
             .require(Error::Workspace, "non-UTF8 workspace name")?;
-        if let Some(location) = &options.catalog {
-            catalog::validate_location(location)?;
-        }
+        options.catalog = options
+            .catalog
+            .map(catalog::resolve_manager_location)
+            .transpose()?;
         txn::create_workspace_dirs(parent)?;
         // Keyed by the real path: a symlinked spelling of the root or of its parent is
         // the same workspace and must take the same lock.

@@ -351,15 +351,42 @@ const WRITE_NEEDS_LOCAL: &str =
 /// must exist ([`Error::InvalidArgument`] "catalog location PATH does not exist"). A
 /// missing local catalog never counts as "no catalog"; only the catalog writers create it.
 pub fn validate_location(location: &str) -> Result<()> {
-    if local_file(location)?.is_some() {
+    validated_local_file(location).map(|_| ())
+}
+
+fn validated_local_file(location: &str) -> Result<Option<PathBuf>> {
+    let file = local_file(location)?;
+    if file.is_some() {
         ensure!(
             fs::symlink_metadata(location).is_ok(),
             InvalidArgument,
             "catalog location {location} does not exist"
         );
     }
-    Ok(())
+    Ok(file)
 }
+
+/// Bind a manager's local catalog to the working directory used at open.
+pub(crate) fn resolve_manager_location(location: String) -> Result<String> {
+    let Some(file) = validated_local_file(&location)? else {
+        return Ok(location);
+    };
+    let path = Path::new(&location);
+    if path.is_absolute() {
+        return Ok(location);
+    }
+
+    let mut resolved = std::path::absolute(path)?;
+    if file != path && resolved.extension().is_some_and(|ext| ext == "json") {
+        // Resolving "." inside a directory named "*.json" must keep using its index.
+        resolved.push("catalog.json");
+    }
+    resolved
+        .into_os_string()
+        .into_string()
+        .map_err(|_| Error::InvalidArgument("resolved catalog location is not UTF-8".into()))
+}
+
 /// True if `location` is a local folder or JSON file (not HTTP).
 pub fn is_local(location: &str) -> Result<bool> {
     Ok(local_file(location)?.is_some())
