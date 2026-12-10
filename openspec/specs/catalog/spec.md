@@ -335,6 +335,7 @@ Verified by `declared_output_folders_install_redeploy_and_verify_catalog` and `i
 - **THEN** catalog generation and verification hash exactly the same committed files as deployment
 
 ### Requirement: Catalog publication reports dist symlink paths
+**ID**: catalog-publication-dist-symlink-paths
 `catalog register` and `catalog update` SHALL reject a release with a symlink in its committed distribution with `unsupported` and report the repository-relative path of the symlink.
 
 #### Scenario: Symlink inside dist
