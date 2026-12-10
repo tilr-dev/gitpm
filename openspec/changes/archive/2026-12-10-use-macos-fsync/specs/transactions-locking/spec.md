@@ -1,6 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Sync method follows Git on macOS
+**ID**: sync-method-follows-git-on-macos
 Transaction and atomic-write syncs SHALL use plain `fsync(2)` on macOS, matching Git's default writeout method, and `File::sync_all` on other platforms.
 
 #### Scenario: Writeout on macOS
