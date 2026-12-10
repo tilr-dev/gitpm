@@ -51,5 +51,16 @@ fn relative_catalog_stays_bound_to_open_directory() {
         );
         assert_eq!(manager.install_from_catalog(id, None).unwrap().id, id);
     }
+    env::set_current_dir(&opening_dir).unwrap();
+    let invalid_workspace = dir.path().join("invalid-workspace");
+    let result = Manager::open_with(
+        &invalid_workspace,
+        Options {
+            catalog: Some("catalog/catalog.json/.".into()),
+            ..Options::default()
+        },
+    );
+    assert!(matches!(result, Err(gitpm::Error::InvalidArgument(_))));
+    assert!(!invalid_workspace.exists());
     env::set_current_dir(original_cwd).unwrap();
 }

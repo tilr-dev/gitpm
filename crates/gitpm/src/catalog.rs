@@ -377,7 +377,7 @@ pub(crate) fn resolve_manager_location(location: String) -> Result<String> {
         return Ok(location);
     }
 
-    let mut resolved = std::path::absolute(path)?;
+    let mut resolved = std::env::current_dir()?.join(path);
     require_local_location(&resolved, &location)?;
     if file != path && resolved.extension().is_some_and(|ext| ext == "json") {
         // Resolving "." inside a directory named "*.json" must keep using its index.
