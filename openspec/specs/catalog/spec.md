@@ -336,6 +336,7 @@ Verified by `declared_output_folders_install_redeploy_and_verify_catalog` and `i
 - **THEN** catalog generation and verification hash exactly the same committed files as deployment
 
 ### Requirement: Relative manager catalog paths are fixed at open
+**ID**: catalog-relative-manager-path-at-open
 
 `Manager::open_with` SHALL resolve a relative local `Options.catalog` folder or JSON file against the process working directory when the manager opens. Subsequent operations on that manager SHALL use the resolved location.
 
