@@ -116,8 +116,14 @@ passes: a failure until the marker is removed).
    (excluding `openspec/`) and purpose (build or clippy). Identical snapshots reuse
    compilation; changed sources get separate outputs, because Cargo's mtime freshness
    checks cannot distinguish normalized source timestamps in different snapshots.
-   The Rust group includes `rust:build-cache`, a small controlled regression for
-   sequential/concurrent source ownership and warm cache reuse.
+   External dependencies are compiled once per dependency skeleton (the manifests,
+   `Cargo.lock`, `.cargo/` and `vendor/`, with stub target roots) and purpose, in an
+   immutable layer from which every workspace package's outputs are removed; a new
+   snapshot's target is seeded from it (`gitpmt-cargo`, which holds its own lock over
+   seeding, the build and copying the outputs), so a code edit recompiles only the
+   workspace crates. The Rust group includes `rust:build-cache`, a small controlled
+   regression for sequential/concurrent source ownership, warm cache reuse and shared
+   dependency builds; its sources are fixed, so it reuses the same two target caches.
 2. **rust** — one slim container per test running the copied executable with `--exact NAME`.
    Sources sit at `/src/gitpm`, the binary at `/target/debug/gitpm`, as during the build
    (tests bake `CARGO_MANIFEST_DIR` and `CARGO_BIN_EXE_gitpm`); Git config as in

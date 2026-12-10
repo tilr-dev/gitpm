@@ -110,6 +110,41 @@ with open(f"{out}/manifest.json", "w") as f:
     json.dump(suites, f, indent=1)
 '''
 
+# Runs a Cargo command on a snapshot's target volume after seeding the volume once with
+# the precompiled external dependencies (/deps-target). Its own lock, not Cargo's, spans
+# seeding, the build and copying the outputs; it is held until the command exits.
+# GITPMT_RESEED=1 forces a fresh seed (the cache regression).
+CARGO = r'''#!/bin/sh
+set -eu
+exec 9>"$CARGO_TARGET_DIR/.gitpmt.lock"
+flock 9
+if [ -n "${GITPMT_RESEED:-}" ] || [ ! -e "$CARGO_TARGET_DIR/.gitpmt-seeded" ]; then
+  find "$CARGO_TARGET_DIR" -mindepth 1 -maxdepth 1 ! -name .gitpmt.lock -exec rm -rf {} +
+  cp -a /deps-target/. "$CARGO_TARGET_DIR/"
+  touch "$CARGO_TARGET_DIR/.gitpmt-seeded"
+fi
+exec "$@"
+'''
+
+# Runs a build on the dependency skeleton, then removes every workspace package's outputs,
+# so the target holds only external dependencies and never a workspace artifact.
+DEPS = r'''#!/usr/bin/env python3
+import json, subprocess, sys
+subprocess.run(sys.argv[1:], check=True)
+meta = subprocess.run(["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"],
+                      stdout=subprocess.PIPE, check=True, text=True)
+packages = [a for p in json.loads(meta.stdout)["packages"] for a in ("-p", p["name"])]
+subprocess.run(["cargo", "clean", "--locked", *packages], check=True)
+'''
+
+CLIPPY = ["cargo", "clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"]
+
+# What the dependency skeleton keeps of the build source, and the target roots it stubs:
+# editing a crate's code keeps the skeleton, so dependencies are not compiled again.
+SKELETON = ["Cargo.toml", "Cargo.lock", ".cargo/", "vendor/", "crates/*/Cargo.toml"]
+STUB_ROOTS = ["src/main.rs", "src/bin/*.rs", "src/bin/*/main.rs", "examples/*.rs", "examples/*/main.rs",
+              "tests/*.rs", "tests/*/main.rs", "benches/*.rs", "benches/*/main.rs"]
+
 
 @dataclasses.dataclass
 class Result:
@@ -156,34 +191,55 @@ class GitpmItests:
         """Slim test runtime: git, python3, curl and the result runner."""
         return self._apt(RUNTIME_IMAGE).with_new_file("/usr/local/bin/gitpmt-run", RUNNER, permissions=0o755)
 
-    async def _rust(self, target_cache: str) -> dagger.Container:
-        source = self._build_src()
-        # Cargo freshness uses source mtimes, which Dagger snapshots normalize.
-        # Its build lock also ends before BUILD copies the executables. Different
-        # snapshots must never share mutable outputs, even across worktrees.
-        target_cache = f"{target_cache}-source-v1-{await source.digest()}"
+    def _cargo(self, source: dagger.Directory) -> dagger.Container:
         return (
             self._apt(RUST_IMAGE).with_exec(["rustup", "component", "add", "clippy"])
-            .with_directory(SRC, source)
+            .with_new_file("/usr/local/bin/gitpmt-build", BUILD, permissions=0o755)
+            .with_new_file("/usr/local/bin/gitpmt-cargo", CARGO, permissions=0o755)
+            .with_new_file("/usr/local/bin/gitpmt-deps", DEPS, permissions=0o755)
             # The whole CARGO_HOME, so cargo's package-cache lock is shared by concurrent containers.
             .with_mounted_cache("/cargo-home", dag.cache_volume("gitpm-itests-cargo-home"))
             .with_env_variable("CARGO_HOME", "/cargo-home")
-            .with_mounted_cache(TARGET, dag.cache_volume(target_cache))
             .with_env_variable("CARGO_TARGET_DIR", TARGET)
             .with_env_variable("CARGO_TERM_COLOR", "never")
             # Bound build/clippy memory on every engine, including pb (which had OOMs),
             # and hosted CI runners. This trades pb build throughput for lower peak memory.
             .with_env_variable("CARGO_BUILD_JOBS", "2")
+            .with_directory(SRC, source)
             .with_workdir(SRC)
+        )
+
+    async def _deps_target(self, source: dagger.Directory, build: list[str]) -> dagger.Directory:
+        """External dependencies compiled by `build` on the manifests with stub sources."""
+        skeleton = dag.directory().with_directory(".", source, include=SKELETON)
+        for path in await source.glob("crates/*/src/lib.rs"):
+            skeleton = skeleton.with_new_file(path, "")
+        for root in STUB_ROOTS:
+            for path in await source.glob(f"crates/*/{root}"):
+                skeleton = skeleton.with_new_file(path, "fn main() {}\n")
+        return self._cargo(skeleton).with_exec(["gitpmt-deps", *build]).directory(TARGET)
+
+    async def _rust(self, target_cache: str, build: list[str]) -> dagger.Container:
+        """A container whose target volume belongs to the build source snapshot and `build`.
+
+        Cargo freshness uses source mtimes, which Dagger snapshots normalize, so different
+        snapshots never share mutable outputs, even across worktrees. External dependencies
+        come precompiled from an immutable layer keyed by the manifests (gitpmt-cargo).
+        """
+        source = self._build_src()
+        target_cache = f"{target_cache}-source-v1-{await source.digest()}"
+        return (
+            self._cargo(source)
+            .with_mounted_directory("/deps-target", await self._deps_target(source, build))
+            .with_mounted_cache(TARGET, dag.cache_volume(target_cache))
         )
 
     @function
     async def build(self) -> dagger.Directory:
         """Compiled test executables, gitpm, gitpm-api and manifest.json (suites and test names)."""
         return (
-            (await self._rust("gitpm-itests-target-test"))
-            .with_new_file("/usr/local/bin/gitpmt-build", BUILD, permissions=0o755)
-            .with_exec(["gitpmt-build"])
+            (await self._rust("gitpm-itests-target-test", ["gitpmt-build"]))
+            .with_exec(["gitpmt-cargo", "gitpmt-build"])
             .directory("/out")
         )
 
@@ -252,11 +308,10 @@ class GitpmItests:
         rid = "lint:clippy"
         if not _match(filter, rid):
             return []
-        ctr = ((await self._rust("gitpm-itests-target-clippy"))
+        ctr = ((await self._rust("gitpm-itests-target-clippy", CLIPPY))
                .with_new_file("/usr/local/bin/gitpmt-run", RUNNER, permissions=0o755)
                .with_env_variable("GITPMT_RUN", run_id))
-        return [await self._run(sem, ctr, ["cargo", "clippy", "--locked", "--workspace", "--all-targets",
-                                           "--", "-D", "warnings"], rid, "lint")]
+        return [await self._run(sem, ctr, ["gitpmt-cargo", *CLIPPY], rid, "lint")]
 
     # ---------------------------------------------------------------- fixtures
 
