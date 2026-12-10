@@ -1482,6 +1482,9 @@ impl Manager {
             let Some(build) = &p.build else {
                 continue;
             };
+            // Cannot fail: `State::parse` requires the installed version of a prebuilt
+            // package to equal its release's manifest version and validates that release
+            // (`catalog::validate_release`), so a state with an invalid version never loads.
             let current = deps::version(&p.current.version)?;
             let mut versions = BTreeMap::from([(current.clone(), build.release.clone())]);
             let mut newest = current;
@@ -1494,6 +1497,8 @@ impl Manager {
                 match builds::candidates(p, id, location) {
                     Ok(found) => {
                         for release in found {
+                            // Cannot fail: `builds::candidates` returns only releases that
+                            // passed `catalog::validate_release` for this ID and version.
                             let key = deps::version(&release.manifest.version)?;
                             newest = newest.max(key.clone());
                             if let Some(original) = no_longer_replaces(state, id, &release.manifest)
