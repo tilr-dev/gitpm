@@ -34,6 +34,12 @@ use clones::{guard_clone, installed_repo, place_clone, removal, source_repo};
 pub use fork::{ForkedPackage, PackageFork};
 pub use link::LinkResult;
 
+fn missing_link_check_row(id: &str) -> Error {
+    Error::Workspace(format!(
+        "missing release availability for linked package {id}"
+    ))
+}
+
 /// A mode in messages: `release`, `pinned at REF`, `branch NAME`.
 fn mode_text(mode: &Mode) -> String {
     match mode {
@@ -1781,14 +1787,11 @@ impl Manager {
         }
         // Links contribute a single fixed snapshot to the joint solve. Discovery
         // is read-only and its outcome cannot change that candidate.
-        let link_rows: BTreeMap<_, _> = if state.packages.values().any(|p| p.link().is_some()) {
-            check::check_with_options(txn.root(), self.options.catalog.as_deref(), &self.options)?
-                .rows
-        } else {
-            Vec::new()
-        }
+        let mut link_rows: BTreeMap<_, _> = check::check_packages(
+            state.packages.iter().filter(|(_, p)| p.link().is_some()),
+            &self.options,
+        )?
         .into_iter()
-        .filter(|r| matches!(r.mode, Mode::Link(_)))
         .map(|r| (r.id.clone(), r))
         .collect();
         for (id, p) in &state.packages {
@@ -1822,7 +1825,11 @@ impl Manager {
             reasons.insert(
                 id.clone(),
                 UnchangedReason::DevLinked {
-                    availability: Box::new(link_rows[id].clone()),
+                    availability: Box::new(
+                        link_rows
+                            .remove(id)
+                            .ok_or_else(|| missing_link_check_row(id))?,
+                    ),
                     dependency_problems: deps::broken_dependencies(state, id)
                         .into_iter()
                         .map(|d| format!("{}: {}", d.id, d.problem.unwrap_or_default()))
@@ -2012,21 +2019,15 @@ impl Manager {
         let ssh = self.options.custom_ssh;
         let (change, dist) = self
             .transaction(|txn, state| {
-                let p = state
+                let (key, p) = state
                     .packages
-                    .get(id)
-                    .cloned()
+                    .get_key_value(id)
                     .ok_or_else(|| Error::NotInstalled { id: id.into() })?;
                 if p.link().is_some() {
-                    let row = check::check_with_options(
-                        txn.root(),
-                        self.options.catalog.as_deref(),
-                        &self.options,
-                    )?
-                    .rows
-                    .into_iter()
-                    .find(|r| r.id == id)
-                    .unwrap();
+                    let row = check::check_packages([(key, p)], &self.options)?
+                        .into_iter()
+                        .find(|r| r.id == id)
+                        .ok_or_else(|| missing_link_check_row(id))?;
                     return Ok(RevisionChange {
                         id: id.into(),
                         from: p.current.clone(),
@@ -2047,6 +2048,7 @@ impl Manager {
                         dist: DistSync::default(),
                     });
                 }
+                let p = p.clone();
                 let unchanged = |reason: Option<UnchangedReason>, skipped| RevisionChange {
                     id: id.into(),
                     from: p.current.clone(),

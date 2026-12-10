@@ -3419,6 +3419,74 @@ fn file_formats_use_version_one_and_refuse_other_versions() {
 }
 
 #[test]
+fn linked_updates_only_discover_releases_from_link_sources() {
+    let f = Fixture::new();
+    let managed = Fixture::new();
+    let manifest = managed.repo.join("plugin.json");
+    let mut package: serde_json::Value =
+        serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    package["id"] = "b4db3752-788f-590f-815a-60e10be71ae5".into();
+    fs::write(&manifest, serde_json::to_vec(&package).unwrap()).unwrap();
+    managed.git(&["add", "plugin.json"]);
+    managed.git(&["commit", "-m", "Set managed package ID"]);
+    managed.git(&["tag", "-f", "v1.0.0"]);
+    let managed_source = managed.repo.to_str().unwrap();
+    let link_source = f.repo.to_str().unwrap();
+    f.cli_without_catalog(&["install", managed_source], true);
+    f.git(&["config", "remote.origin.url", link_source]);
+    f.cli_without_catalog(&["link", link_source], true);
+    f.release("1.1.0", "next linked release");
+
+    let trace = f.dir.join("git-trace.json");
+    let update = |id| {
+        let output = f
+            .pm()
+            .env_remove("GITPM_CATALOG")
+            .env("GIT_TRACE2_EVENT", &trace)
+            .args(["update", id])
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            output.status.success(),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            stdout
+                .contains("version 1.1.0 is available; package is dev-linked and was not updated"),
+            "{stdout}"
+        );
+
+        let queries: Vec<_> = fs::read_to_string(&trace)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+            .filter(|event| event["event"] == "start")
+            .filter_map(|event| {
+                let argv = event["argv"].as_array()?;
+                argv.iter()
+                    .any(|arg| arg == "ls-remote")
+                    .then(|| argv.last().unwrap().as_str().unwrap().to_owned())
+            })
+            .collect();
+        fs::remove_file(&trace).unwrap();
+        queries
+    };
+
+    let moved_source = managed.dir.join("unreachable");
+    fs::rename(&managed.repo, &moved_source).unwrap();
+    let single = update("3dce1568-569c-5b53-9321-37185e751947");
+    fs::rename(&moved_source, &managed.repo).unwrap();
+    let all = update("all");
+    assert_eq!(
+        [single, all],
+        [[link_source], [link_source]],
+        "ls-remote sources for update ID and update all, respectively"
+    );
+}
+
+#[test]
 fn link_exposes_live_files_and_renders_library_release_disposition() {
     let f = Fixture::new();
     f.git(&["config", "remote.origin.url", f.repo.to_str().unwrap()]);
