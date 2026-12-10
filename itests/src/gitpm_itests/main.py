@@ -141,7 +141,8 @@ CLIPPY = ["cargo", "clippy", "--locked", "--workspace", "--all-targets", "--", "
 
 # What the dependency skeleton keeps of the build source, and the target roots it stubs:
 # editing a crate's code keeps the skeleton, so dependencies are not compiled again.
-SKELETON = ["Cargo.toml", "Cargo.lock", ".cargo/", "vendor/", "crates/*/Cargo.toml"]
+# The skeleton is rebuilt from file contents, so its layer key does not follow the source snapshot.
+SKELETON = ["Cargo.toml", "Cargo.lock", ".cargo/**", "vendor/**", "crates/*/Cargo.toml"]
 STUB_ROOTS = ["src/main.rs", "src/bin/*.rs", "src/bin/*/main.rs", "examples/*.rs", "examples/*/main.rs",
               "tests/*.rs", "tests/*/main.rs", "benches/*.rs", "benches/*/main.rs"]
 
@@ -211,7 +212,11 @@ class GitpmItests:
 
     async def _deps_target(self, source: dagger.Directory, build: list[str]) -> dagger.Directory:
         """External dependencies compiled by `build` on the manifests with stub sources."""
-        skeleton = dag.directory().with_directory(".", source, include=SKELETON)
+        skeleton = dag.directory()
+        for pattern in SKELETON:
+            for path in await source.glob(pattern):
+                if not path.endswith("/"):
+                    skeleton = skeleton.with_new_file(path, await source.file(path).contents())
         for path in await source.glob("crates/*/src/lib.rs"):
             skeleton = skeleton.with_new_file(path, "")
         for root in STUB_ROOTS:
