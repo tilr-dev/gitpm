@@ -67,7 +67,7 @@ def dist_symlink_refused_at_register(t: T):
     symlinked_plugin(t, "03c6c374-e73a-5c5b-979c-94fe05acc7e2", {"dist/link.js": str(OUTSIDE / "sentinel.txt")})
     before = t.snap(t.catalog)
     t.gitpm_err("register", t.repo("03c6c374-e73a-5c5b-979c-94fe05acc7e2"), "--ref", "v0.1.0", kind="unsupported",
-             contains="build contains a symlink")
+             contains="symlinks are not supported: dist/link.js")
     t.same(before, "catalog")
     t.same(outside, "outside sentinels")
 
