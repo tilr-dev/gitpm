@@ -92,6 +92,7 @@ changing the shared workflow's default check set.
 - **THEN** the contributor runs the full Dagger suite and verifies that its successful result belongs to the final committed revision before submitting it for review or merge
 
 ### Requirement: Compiled dependencies are shared between source snapshots
+**ID**: integration-tests-share-compiled-dependencies
 The runner SHALL compile external dependencies once per dependency skeleton (the workspace manifests, `Cargo.lock`, `.cargo/` and `vendor/`) and build purpose, in an immutable layer holding no output of a workspace package, and SHALL seed each source snapshot's target from it. An edit of a workspace crate's code SHALL NOT compile external dependencies again. `rust:build-cache` SHALL check this and SHALL reuse a fixed set of target caches across runs.
 
 #### Scenario: Code edit keeps dependency builds
