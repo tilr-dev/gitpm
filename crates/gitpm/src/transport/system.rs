@@ -3,9 +3,10 @@
 use crate::error::{Context, Error, Result, ensure};
 use std::{
     collections::BTreeMap,
-    io::Read,
-    path::Path,
-    process::{Command, Output, Stdio},
+    fs::File,
+    io::{self, BufRead, BufReader, Read},
+    path::{Path, PathBuf},
+    process::{ChildStdout, Command, Output, Stdio},
     sync::OnceLock,
     time::{Duration, Instant},
 };
@@ -117,8 +118,22 @@ fn output_within(
         what,
         start_kind,
         start_error,
-        Stdio::piped(),
+        GitStdout::Capture,
     )
+}
+
+enum GitStdout {
+    Capture,
+    Discard,
+    Stream(Box<dyn FnOnce(ChildStdout) -> Result<()> + Send>),
+}
+
+fn drain_output(pipe: Option<impl Read>) -> Vec<u8> {
+    let mut buffer = Vec::new();
+    if let Some(mut pipe) = pipe {
+        let _ = pipe.read_to_end(&mut buffer);
+    }
+    buffer
 }
 
 /// Supplied input is written concurrently so a child that stops reading is still bounded.
@@ -129,27 +144,33 @@ fn output_with_input_within(
     what: &str,
     start_kind: fn(String) -> Error,
     start_error: &str,
-    stdout: Stdio,
+    stdout: GitStdout,
 ) -> Result<Output> {
     if input.is_some() {
         command.stdin(Stdio::piped());
     }
+    let stdout_config = match stdout {
+        GitStdout::Discard => Stdio::null(),
+        _ => Stdio::piped(),
+    };
+    let streaming = matches!(stdout, GitStdout::Stream(_));
     let mut child = command
-        .stdout(stdout)
+        .stdout(stdout_config)
         .stderr(Stdio::piped())
         .spawn()
         .context(start_kind, start_error)?;
-    let drain = |pipe: Option<Box<dyn std::io::Read + Send>>| {
-        std::thread::spawn(move || {
-            let mut buffer = Vec::new();
-            if let Some(mut pipe) = pipe {
-                let _ = pipe.read_to_end(&mut buffer);
+    let pipe = child.stdout.take();
+    let stdout = std::thread::spawn(move || -> Result<Vec<u8>> {
+        match stdout {
+            GitStdout::Stream(read) => {
+                read(pipe.expect("piped stdout"))?;
+                Ok(Vec::new())
             }
-            buffer
-        })
-    };
-    let stdout = drain(child.stdout.take().map(|p| Box::new(p) as _));
-    let stderr = drain(child.stderr.take().map(|p| Box::new(p) as _));
+            _ => Ok(drain_output(pipe)),
+        }
+    });
+    let stderr = child.stderr.take();
+    let stderr = std::thread::spawn(move || drain_output(stderr));
     let writer = input.map(|input| {
         let mut stdin = child.stdin.take().expect("piped stdin");
         std::thread::spawn(move || {
@@ -168,6 +189,10 @@ fn output_with_input_within(
         if Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
+            if streaming {
+                // Finish any writes before returning the staging directory to its owner.
+                let _ = stdout.join();
+            }
             return Err(Error::Git(format!(
                 "{what}: timed out after {}s",
                 limit.as_secs()
@@ -175,18 +200,21 @@ fn output_with_input_within(
         }
         std::thread::sleep(Duration::from_millis(5));
     };
-    if let Some(writer) = writer {
-        let written = writer
-            .join()
-            .map_err(|_| Error::Git("git input writer panicked".into()))?;
+    let written = writer.map(std::thread::JoinHandle::join);
+    let stderr = stderr.join().unwrap_or_default();
+    let stdout = stdout
+        .join()
+        .map_err(|_| Error::Git("git output reader panicked".into()))??;
+    if let Some(written) = written {
+        let written = written.map_err(|_| Error::Git("git input writer panicked".into()))?;
         if status.success() {
             written.context(Error::Git, "cannot write git input")?;
         }
     }
     Ok(Output {
         status,
-        stdout: stdout.join().unwrap_or_default(),
-        stderr: stderr.join().unwrap_or_default(),
+        stdout,
+        stderr,
     })
 }
 
@@ -213,6 +241,71 @@ pub(super) fn git_raw(repo: &Path, args: &[&str], custom_ssh: bool) -> Result<Ve
         String::from_utf8_lossy(&output.stderr)
     );
     Ok(output.stdout)
+}
+
+/// Stream the requested blobs out of one Git subprocess. Only the tree listing and
+/// the batch requests are held in memory, regardless of the total blob size.
+pub(super) fn export_blobs(
+    repo: &Path,
+    blobs: Vec<(String, PathBuf)>,
+    custom_ssh: bool,
+) -> Result<()> {
+    let mut input = Vec::new();
+    for (oid, _) in &blobs {
+        input.extend_from_slice(oid.as_bytes());
+        input.push(b'\n');
+    }
+    let args = ["cat-file", "--batch"];
+    let output = output_with_input_within(
+        git_command(repo, &args, custom_ssh)?,
+        Some(input),
+        GIT_TIMEOUT,
+        "git cat-file --batch",
+        Error::Git,
+        "cannot start git",
+        GitStdout::Stream(Box::new(move |pipe| {
+            write_batch_blobs(&mut BufReader::new(pipe), blobs)
+        })),
+    )?;
+    ensure!(
+        output.status.success(),
+        Git,
+        "git cat-file --batch: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(())
+}
+
+fn write_batch_blobs(reader: &mut impl BufRead, blobs: Vec<(String, PathBuf)>) -> Result<()> {
+    let mut header = String::new();
+    for (oid, path) in blobs {
+        header.clear();
+        reader.read_line(&mut header)?;
+        let size = header
+            .strip_suffix('\n')
+            .and_then(|line| line.strip_prefix(&oid))
+            .and_then(|line| line.strip_prefix(" blob "))
+            .and_then(|size| size.parse::<u64>().ok())
+            .ok_or_else(|| {
+                Error::Git(format!(
+                    "git cat-file --batch: invalid blob response for {oid}"
+                ))
+            })?;
+        let mut file = File::create(path)?;
+        let copied = io::copy(&mut reader.take(size), &mut file)?;
+        let mut separator = [0];
+        ensure!(
+            copied == size && reader.read_exact(&mut separator).is_ok() && separator == [b'\n'],
+            Git,
+            "git cat-file --batch: incomplete blob {oid}"
+        );
+    }
+    ensure!(
+        reader.fill_buf()?.is_empty(),
+        Git,
+        "git cat-file --batch: unexpected extra output"
+    );
+    Ok(())
 }
 
 /// Tags and branches of a remote, as `git ls-remote` lists them.
@@ -317,7 +410,7 @@ pub fn ls_remote(source: &str, custom_ssh: bool, start_error: &str) -> Result<Ls
         &what,
         Error::Auth,
         start_error,
-        Stdio::null(),
+        GitStdout::Discard,
     )?;
     Ok(LsRemote {
         success: output.status.success(),
@@ -505,7 +598,7 @@ mod tests {
             "sh",
             Error::Git,
             "cannot start sh",
-            Stdio::piped(),
+            GitStdout::Capture,
         );
         unsafe { libc::signal(libc::SIGPIPE, previous) };
         let error = result.unwrap_err();

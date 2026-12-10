@@ -103,7 +103,21 @@ def export_ignore_deploys_and_hashes_committed_bytes(t: T):
             second_blobs = blobs
 
     t.edit_json(t.catalog / "catalog.json", lambda c: c.update(verified=True))
-    t.gitpm_ok("install-catalog", id, "--version", "1.0.0")
+    download_root = t.root / "download-workspace"
+    for command, options in [
+        ("install-catalog", []),
+        ("download-catalog", ["--root", download_root]),
+    ]:
+        trace = t.root / f"{command}.trace"
+        t.gitpm_ok(*options, command, id, "--version", "1.0.0", env={"GIT_TRACE": str(trace)})
+        git_calls = trace.read_text().splitlines()
+        t.eq(sum("built-in: git ls-tree " in call and call.endswith(":dist") for call in git_calls),
+             1, f"{command} lists the dist tree once")
+        t.eq(sum("built-in: git cat-file --batch" in call for call in git_calls),
+             1, f"{command} reads all blobs in one batch")
+        t.eq(sum("built-in: git cat-file blob" in call for call in git_calls),
+             0, f"{command} starts no per-file blob readers")
+    t.ok(not (download_root / "dist" / id).exists(), "protected download leaves dist absent")
     for name, data in first_blobs.items():
         t.eq((t.dist(id) / name).read_bytes(), data, f"installed {name} equals hashed blob")
     t.gitpm_ok("update", id)
