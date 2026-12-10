@@ -6,7 +6,7 @@ Defines gitpm's black-box integration suite: a Dagger module in `itests/` that b
 ## Requirements
 
 ### Requirement: One entry point runs the suite
-**ID**: integration-tests-one-entry-point
+**ID**: integration-tests-one-entry-point-runs-the-suite
 `./itests/dt` SHALL build gitpm from the working tree of this repository and run the Rust tests, clippy and every scenario case, each in its own container, and SHALL exit 0 only when no test failed. It SHALL accept `--only` (comma list of `rust`, `lint`, `scenarios`), `--filter TEXT` (substring of a test id), `--jobs N` and `--cached`, and SHALL take no arguments naming other checkouts.
 
 #### Scenario: Filtered run
@@ -30,7 +30,7 @@ Defines gitpm's black-box integration suite: a Dagger module in `itests/` that b
 - **THEN** `./itests/dt` refuses and names that file
 
 ### Requirement: Scenarios drive only the gitpm binary
-**ID**: integration-tests-scenarios-drive-only-gitpm
+**ID**: integration-tests-scenarios-drive-only-the-gitpm-binary
 Scenario cases and fixtures SHALL invoke only the `gitpm` binary built from this repository (and `gitpm-api` from `crates/gitpm/examples/api-parity.rs`), configured through `GITPM_ROOT`, `GITPM_CATALOG` and `GITPM_SOURCES`; they SHALL NOT use the stand CLI, `PM_*` variables, network access beyond loopback, or real hosting services. The registry SHALL refuse a case or fixture that references `PM_*` variables or the `pm` binary.
 
 #### Scenario: Legacy reference
@@ -38,7 +38,7 @@ Scenario cases and fixtures SHALL invoke only the `gitpm` binary built from this
 - **THEN** `python3 -m gitpmtest list` fails naming the case, and the run stops before any test
 
 ### Requirement: Every case names the spec it verifies
-**ID**: integration-tests-cases-name-their-spec
+**ID**: integration-tests-every-case-names-the-spec-it-verifies
 Every scenario case SHALL carry at least one tag `CAPABILITY/REQUIREMENT-SLUG[#SCENARIO-SLUG]` that resolves to a requirement (and scenario) in `openspec/specs/`, or the explicit tag `none:REASON`. An untagged case or a tag that resolves to nothing SHALL fail the registry.
 
 #### Scenario: Unknown tag
@@ -62,7 +62,7 @@ The coverage report SHALL be a local artifact generated on demand: the whole `op
 - **THEN** both files exist, `git status --porcelain -- openspec/coverage` prints nothing and `git ls-files openspec/coverage` lists no file
 
 ### Requirement: Known gaps are visible, not hidden
-**ID**: integration-tests-known-gaps-visible
+**ID**: integration-tests-known-gaps-are-visible-not-hidden
 A case MAY be marked as an expected failure naming the change that fixes it; such a case SHALL be reported `XFAIL` when it fails and SHALL count as a failure (`XPASS`) when it passes. A case that needs a capability absent from the runtime SHALL be reported `BLOCKED`, not passed.
 
 #### Scenario: Streaming size limit
@@ -74,7 +74,7 @@ A case MAY be marked as an expected failure naming the change that fixes it; suc
 - **THEN** the summary shows `XPASS` and the run exits non-zero until the marker is removed
 
 ### Requirement: Build artifacts belong to their source snapshot
-**ID**: integration-tests-artifacts-belong-to-snapshot
+**ID**: integration-tests-build-artifacts-belong-to-their-source-snapshot
 The runner SHALL isolate mutable Cargo targets by complete build source snapshot and purpose, executing each worktree's own CLI, API example and Rust tests. Identical snapshots SHALL reuse compilation caches, Cargo downloads SHALL remain shared, and specification-only edits SHALL NOT invalidate compilation. The Rust group SHALL include a controlled ownership and reuse check as `rust:build-cache`, also available as `./itests/dt call cache-regression`.
 
 #### Scenario: Different worktrees share an engine
@@ -90,7 +90,7 @@ The runner SHALL isolate mutable Cargo targets by complete build source snapshot
 - **THEN** controlled sequential and concurrent snapshots and warm cache reuse are checked, and the command fails if ownership or reuse is broken
 
 ### Requirement: Workspace layout changes require the full integration suite
-**ID**: integration-tests-layout-changes-run-full-suite
+**ID**: integration-tests-workspace-layout-changes-require-the-full-integration-suite
 Changes to managed repository storage, package worktrees or transaction activation
 SHALL run the complete `./itests/dt` suite before review and merge. Contributor
 instructions SHALL require this gate in addition to the default checks, without
