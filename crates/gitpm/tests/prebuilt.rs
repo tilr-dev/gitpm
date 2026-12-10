@@ -374,10 +374,44 @@ fn git(repo: &std::path::Path, args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap().trim().into()
 }
 #[test]
+fn build_without_recorded_catalog_refuses_release_updates() {
+    let f = Fixture::new(false);
+    let repo = common::author(&f.dir.join("source"), ID, "widget");
+    let release = publish_repo(&f, &repo, ID, "1.0.0");
+    let manager = Manager::open_with(&f.root, Options::default()).unwrap();
+    manager.install_release(&release).unwrap();
+    let state = manager.state().unwrap();
+    assert!(
+        state.packages[ID]
+            .build
+            .as_ref()
+            .unwrap()
+            .location
+            .is_none()
+    );
+    f.no_clone();
+    let before = f.snapshot();
+
+    for target in [gitpm::Target::Recorded, gitpm::Target::Release] {
+        let error = manager
+            .update_with(ID, target, gitpm::UpdateOptions::default())
+            .unwrap_err();
+        assert_eq!(error.kind(), "invalid_argument");
+        assert!(matches!(
+            error,
+            gitpm::Error::InvalidArgument(message) if message == "no catalog configured"
+        ));
+        assert_eq!(f.snapshot(), before);
+        f.no_clone();
+    }
+}
+
+#[test]
 fn build_can_switch_to_git_and_rollback_in_both_directions() {
     for target in [
         gitpm::Target::Dev,
         gitpm::Target::Ref("v1.0.0".into()),
+        gitpm::Target::Ref("main".into()),
         gitpm::Target::Release,
     ] {
         let mut f = Fixture::new(true);

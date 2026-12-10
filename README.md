@@ -566,9 +566,13 @@ Changed in 0.6 (no backward compatibility before 1.0; every entry is **BREAKING*
   redirects (initial loopback HTTP is accepted for local testing).
   Build revisions retain their catalog location and release metadata in state, separately
   from verified-catalog protection, and store current/previous verified output under
-  `builds/<id>/<archive-sha256>/`. Updates use the recorded catalog; rollback, enable and
-  `sync-dist` use local output without network access. Ref/dev/detach updates switch to
-  Git. Fork continues cloning the recorded source repository. Existing library and FFI
+  `builds/<id>/<archive-sha256>/`. Updates use the recorded catalog. If a library
+  caller installs a build with `Manager::install_release` and no catalog, updating
+  that package with `Target::Recorded` or `Target::Release` without detach returns
+  `invalid_argument` (`no catalog configured`) and leaves the workspace unchanged.
+  Rollback, enable and `sync-dist` use local output without network access.
+  Explicit ref, branch, dev and supported detach updates switch to Git. Fork
+  continues cloning the recorded source repository. Existing library and FFI
   install/update/rollback entrypoints support both sources; the CLI only presents results.
 
 - **BREAKING:** Manifests accept `dist` (a package-relative folder, default `"dist"`; `"."` selects

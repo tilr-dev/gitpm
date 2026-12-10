@@ -2002,6 +2002,8 @@ impl Manager {
     /// [`UnchangedReason::NotInCatalog`]; a ref or branch target is refused with
     /// `invalid_argument`. `detach` drops the protection first and then updates from the
     /// origin by `target`, in one transaction.
+    /// A build with no recorded catalog returns `invalid_argument` ("no catalog
+    /// configured") for `Recorded` and `Release` targets without detach.
     pub fn update_with(
         &self,
         id: &str,
@@ -2099,6 +2101,8 @@ impl Manager {
                         if p.build.is_some() {
                             return Ok(unchanged(None, Vec::new()));
                         }
+                    } else if p.build.is_some() {
+                        return Err(Error::InvalidArgument(check::NO_CATALOG.into()));
                     }
                 }
                 let transitioning_build = p.build.is_some();
