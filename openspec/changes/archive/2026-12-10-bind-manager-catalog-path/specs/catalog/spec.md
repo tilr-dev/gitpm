@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Relative manager catalog paths are fixed at open
-**ID**: catalog-relative-manager-path-at-open
+**ID**: relative-manager-path-at-open
 
 `Manager::open_with` SHALL resolve a relative local `Options.catalog` folder or JSON file against the process working directory when the manager opens. Subsequent operations on that manager SHALL use the resolved location.
 
