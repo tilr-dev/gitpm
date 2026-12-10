@@ -354,6 +354,7 @@ The joint update solver SHALL keep each linked package's recorded version and de
 - **THEN** it reports the same dev-link status and discovered release information without modifying state or deployed entries
 
 ### Requirement: Build updates require a recorded catalog
+**ID**: build-updates-require-recorded-catalog
 A single-package update of a build with target `Recorded` or `Release` and without detach SHALL return `invalid_argument` with `no catalog configured` if the installation has no recorded catalog. The workspace SHALL remain unchanged.
 
 #### Scenario: Update a build installed without a catalog
