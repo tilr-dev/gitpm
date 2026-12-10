@@ -7,7 +7,7 @@ Defines the static JSON catalog: its single format, a tree of static files, rele
 ## Requirements
 
 ### Requirement: Catalog is a tree of static files
-**ID**: is-a-tree-of-static-files
+**ID**: catalog-is-a-tree-of-static-files
 A catalog SHALL be a tree of JSON files: schema-1 directory links, a schema-1 package index `packages/<uuid>/plugin.json` with `id`, `source`, `versions` and `latest`, and one `versions/<V>/release.json` per version. `latest` SHALL summarize the selected release's version and metadata. Lookup by ID SHALL NOT walk the tree. Any other schema value, a v1 monolithic `catalog.json` included, SHALL be refused with `catalog`.
 
 #### Scenario: Unknown schema
@@ -55,7 +55,7 @@ Verified by `catalog::validate_release_checks_identity_commit_paths_and_build` a
 - **THEN** it is refused with `catalog`; neither the old identity nor missing integrity data is migrated
 
 ### Requirement: Catalog generated from Git release tags
-**ID**: generated-from-git-release-tags
+**ID**: catalog-generated-from-git-release-tags
 `catalog update [--sources FILE]` SHALL read listed repositories (paths relative to FILE; blank and comment lines ignored), validate all sources before writing, discover every `vVERSION` release, pin commits, hash dist and write the catalog. Only packages listed at repository HEAD SHALL be published; broken historical tags SHALL be skipped as in package-ids, and releases of removed sources retained.
 
 #### Scenario: Empty sources file
@@ -116,7 +116,7 @@ Published versions SHALL be immutable, with tag `vVERSION` and display `ID@VERSI
 - **AND** the author is warned that `dist/vendor` is a Git submodule whose files will not be installed, probably a mistake; commit built files to dist instead of a submodule
 
 ### Requirement: Catalog locations and transport
-**ID**: locations-and-transport
+**ID**: catalog-locations-and-transport
 A catalog location SHALL be a local folder, a path to a `*.json` file (normally `catalog.json`), or an HTTP(S) URL. Remote catalogs MUST use HTTPS; `http://` SHALL be accepted only for loopback hosts (`localhost`, loopback IPs, not `localhost.evil.example` or `user@host`), else `invalid_argument`. Requests SHALL not follow redirects and SHALL refuse a body over 16 MiB, announced or not. HTTP catalogs SHALL be read-only. Verified by `catalog::locations_are_local_paths_or_http_urls`.
 
 #### Scenario: Failed request
@@ -293,7 +293,7 @@ A catalog whose top-level `catalog.json` has `"verified": true` SHALL be verifie
 - **THEN** catalog register fails with `catalog` ("registered from a different source"): the ID-to-source binding ("Published versions are immutable") is the UUID-to-source ownership of a verified catalog, whose owner sets the flag by hand (no command sets it)
 
 ### Requirement: Catalog versions follow SemVer and show pre-releases
-**ID**: versions-follow-semver-and-show-pre-releases
+**ID**: catalog-versions-follow-semver-and-show-pre-releases
 Catalog versions SHALL be ordered by SemVer precedence (package-ids, "Version format"); pre-releases are listed by `catalog show` and installable with `--version`. The latest version of a package (`PackageSummary.latest`, an install without `--version`, what `check` compares with) SHALL be its newest version that is not a pre-release (updates, "Pre-releases are opt-in"). A `check` row SHALL carry `major` and `prerelease`. Verified by `catalog::latest_skips_pre_releases_and_check_marks_major`.
 
 #### Scenario: Catalog with a beta
@@ -355,7 +355,7 @@ Verified by `declared_output_folders_install_redeploy_and_verify_catalog` and `i
 - **THEN** catalog generation and verification hash exactly the same committed files as deployment
 
 ### Requirement: Relative manager catalog paths are fixed at open
-**ID**: relative-manager-path-at-open
+**ID**: relative-manager-catalog-paths-are-fixed-at-open
 
 `Manager::open_with` SHALL resolve a relative local `Options.catalog` folder or JSON file against the process working directory when the manager opens. Subsequent operations on that manager SHALL use the resolved location.
 
