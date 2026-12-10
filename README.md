@@ -1273,8 +1273,10 @@ Each package index has `schema: 1`, `id`, `source`, `versions` (version-to-relea
 links), and `latest`: `{version, title, description, provides, tags}`. The summary
 selects the newest stable release, or the newest prerelease when no stable release
 exists. Missing strings are `null`, missing lists are `[]`. Writers publish the summary
-and version links together under the catalog lock with an atomic rename. Directory
-files remain links only.
+and version links together under the catalog lock with an atomic rename. If
+`catalog register` cannot read or validate the published release selected for
+the summary, it returns a `catalog` error and leaves the catalog unchanged.
+Directory files remain links only.
 
 ## Package metadata
 
