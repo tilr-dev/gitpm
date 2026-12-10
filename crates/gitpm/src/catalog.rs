@@ -508,12 +508,7 @@ fn selected_impl(location: &str, state: &crate::State, diagnostic: bool) -> Resu
     // with their latest release only.
     let mut wanted: BTreeMap<&str, Option<&str>> = BTreeMap::new();
     for installed in state.packages.values() {
-        let fork = if diagnostic {
-            installed.discovery_fork()
-        } else {
-            installed.fork_of.as_ref()
-        };
-        if let Some(base) = fork {
+        if let Some(base) = &installed.fork_of {
             wanted.entry(base.id.as_str()).or_insert(None);
         }
     }

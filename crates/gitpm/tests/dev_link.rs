@@ -1,6 +1,6 @@
 //! Live author folders through the public API; all sources are local fixtures.
 mod common;
-use gitpm::{Manager, Mode, Options, Target, UnchangedReason, catalog, check};
+use gitpm::{Manager, Mode, Target, UnchangedReason, check};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -522,36 +522,6 @@ fn explicit_fork_link_replace_and_relink_preserve_validated_provenance() {
         .unwrap();
     assert_eq!(upstream.id, "aad44be7-9a0e-5d84-ab1c-5e07db6842a0");
     assert!(upstream.newer);
-
-    let catalog_location = f.dir.join("catalog");
-    catalog::register(
-        catalog_location.to_str().unwrap(),
-        other.to_str().unwrap(),
-        "v0.2.0",
-    )
-    .unwrap();
-    release(&other, "0.3.0");
-    drop(m);
-    let m = Manager::open_with(
-        &f.root,
-        Options {
-            catalog: Some(catalog_location.to_str().unwrap().into()),
-            ..Options::default()
-        },
-    )
-    .unwrap();
-    let single = m.update(&generated_0).unwrap();
-    let all = m.update_all().unwrap();
-    let fork = all
-        .unchanged
-        .iter()
-        .find(|row| row.id == generated_0)
-        .unwrap();
-    for reason in [&single.unchanged_reason, &fork.reason] {
-        let upstream = linked(reason).upstream.as_ref().unwrap();
-        assert_eq!(upstream.source, Some(check::CheckSource::Catalog));
-        assert_eq!(upstream.latest.as_deref(), Some("0.2.0"));
-    }
 }
 
 #[cfg(unix)]
