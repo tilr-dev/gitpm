@@ -577,28 +577,31 @@ pub(crate) fn copy_tree(from: &Path, to: &Path, symlinks: bool) -> Result<()> {
     }
     Ok(())
 }
-/// Copy the folder `path` (`""`: the root) of `commit` from `repo` into `target`: one
-/// `git ls-tree`/`cat-file` of that tree (`COMMIT:PATH`, a literal path, never a pattern).
-/// Plain files and folders only, the executable bit is kept; symlinks are
-/// refused (a submodule comes out as an empty folder). The folder must exist.
-pub(crate) fn export_folder(
+/// Fill `target` with the package's declared output folder (package folder `package`, `None`: the
+/// root) at `commit` of `repo`, from Git objects (never the working tree). A revision
+/// without that folder is refused ([`Error::InvalidManifest`]), never deployed empty.
+/// Gitlinks become empty directories; returned warnings explain their missing contents.
+pub(crate) fn export_dist(
     repo: &Path,
     commit: &str,
-    path: &str,
+    package: Option<&str>,
     target: &Path,
     custom_ssh: bool,
-) -> Result<()> {
-    if !path.is_empty() {
-        packages::validate_path(path)?;
+) -> Result<Vec<String>> {
+    let manifest = crate::packages::manifest_at(repo, commit, package, custom_ssh)?;
+    let folder = manifest.dist_path(package);
+    let tree = format!("{commit}:{folder}");
+    if !transport::object_type(repo, &tree, custom_ssh).is_ok_and(|kind| kind == "tree") {
+        return Err(manifest.missing_dist(format!("release {commit} has no {folder}/ folder")));
     }
-    let tree = format!("{commit}:{path}");
-    ensure!(
-        transport::object_type(repo, &tree, custom_ssh).is_ok_and(|kind| kind == "tree"),
-        InvalidManifest,
-        "revision {commit} has no folder {}",
-        if path.is_empty() { "(root)" } else { path }
-    );
-    let entries = transport::list_tree(repo, &tree, true, custom_ssh)?;
+
+    if !folder.is_empty() {
+        packages::validate_path(&folder)?;
+    }
+    let entries = transport::list_tree(repo, &tree, custom_ssh)?;
+    let mut warnings = Vec::new();
+    let mut blobs = Vec::new();
+    let mut executables = Vec::new();
     fs::create_dir_all(target)?;
     for entry in entries
         .split(|byte| *byte == 0)
@@ -616,58 +619,34 @@ pub(crate) fn export_folder(
         packages::validate_path(name)?;
         let destination = target.join(name);
         match (mode, kind) {
-            ("040000", "tree") | ("160000", "commit") => fs::create_dir_all(&destination)?,
+            ("040000", "tree") => fs::create_dir_all(destination)?,
+            ("160000", "commit") => {
+                fs::create_dir_all(destination)?;
+                warnings.push(format!("{folder}/{name} is a Git submodule; its files will not be installed and the directory will be empty. This is probably a mistake: commit built files to dist instead of a submodule."));
+            }
             ("100644" | "100755", "blob") => {
-                let bytes = transport::read_blob(repo, oid, custom_ssh)?;
                 fs::create_dir_all(destination.parent().unwrap())?;
-                fs::write(&destination, bytes)?;
                 if mode == "100755" {
-                    use std::os::unix::fs::PermissionsExt;
-                    fs::set_permissions(&destination, fs::Permissions::from_mode(0o755))?;
+                    executables.push(destination.clone());
                 }
+                blobs.push((oid.to_owned(), destination));
             }
             _ => fail!(
                 Unsupported,
                 "symlinks are not supported: {}",
-                if path.is_empty() {
+                if folder.is_empty() {
                     name.to_owned()
                 } else {
-                    format!("{path}/{name}")
+                    format!("{folder}/{name}")
                 }
             ),
         }
     }
-    Ok(())
-}
-/// Fill `target` with the package's declared output folder (package folder `package`, `None`: the
-/// root) at `commit` of `repo`, from Git objects (never the working tree). A revision
-/// without that folder is refused ([`Error::InvalidManifest`]), never deployed empty.
-/// Gitlinks become empty directories; returned warnings explain their missing contents.
-pub(crate) fn export_dist(
-    repo: &Path,
-    commit: &str,
-    package: Option<&str>,
-    target: &Path,
-    custom_ssh: bool,
-) -> Result<Vec<String>> {
-    let manifest = crate::packages::manifest_at(repo, commit, package, custom_ssh)?;
-    let folder = manifest.dist_path(package);
-    if !transport::object_type(repo, &format!("{commit}:{folder}"), custom_ssh)
-        .is_ok_and(|kind| kind == "tree")
-    {
-        return Err(manifest.missing_dist(format!("release {commit} has no {folder}/ folder")));
+    transport::export_blobs(repo, blobs, custom_ssh)?;
+    for path in executables {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755))?;
     }
-    let mut warnings = Vec::new();
-    let tree = format!("{commit}:{folder}");
-    let entries = transport::list_tree(repo, &tree, false, custom_ssh)?;
-    for entry in entries.split(|byte| *byte == 0) {
-        if entry.starts_with(b"160000 ") {
-            let name =
-                String::from_utf8_lossy(entry.splitn(2, |byte| *byte == b'\t').nth(1).unwrap());
-            warnings.push(format!("{folder}/{name} is a Git submodule; its files will not be installed and the directory will be empty. This is probably a mistake: commit built files to dist instead of a submodule."));
-        }
-    }
-    export_folder(repo, commit, &folder, target, custom_ssh)?;
     Ok(warnings)
 }
 /// Locate an updated package, retaining the requested and upstream identities.
@@ -1168,6 +1147,7 @@ impl Manager {
             let cloned = clone_revision(txn, &fetch, "incoming", self.options.custom_ssh)?;
             let m = cloned.manifest.clone();
             if let Some(installed) = state.packages.get(&m.id).filter(|p| p.source == source) {
+                cloned.verify_undeployed_dist(txn, self.options.custom_ssh)?;
                 let resolved = Revision { version: m.version.clone(), commit: cloned.commit.clone(), ..Default::default() };
                 // Only an explicit ref or the default branch asks for a mode.
                 let requested_mode = (matches!(
@@ -3250,6 +3230,53 @@ struct Cloned {
     mode: Mode,
 }
 
+impl Cloned {
+    fn stage_verified_dist(&self, txn: &mut Txn, relative: &str, custom_ssh: bool) -> Result<()> {
+        let staged = txn
+            .deploy(
+                &self.manifest.id,
+                relative,
+                self.path.as_deref(),
+                &self.commit,
+                custom_ssh,
+            )
+            .map_err(|error| match error {
+                Error::Unsupported(_) if self.expected_files.is_some() => {
+                    Error::Unsupported("build contains a symlink".into())
+                }
+                other => other,
+            })?;
+        if let Some(expected) = &self.expected_files {
+            ensure!(
+                catalog::hash_files(&staged)? == *expected,
+                Catalog,
+                "catalog file hashes do not match git dist"
+            );
+        }
+        Ok(())
+    }
+
+    /// Verify a catalog export that will never be activated in this transaction.
+    fn verify_undeployed_dist(&self, txn: &Txn, custom_ssh: bool) -> Result<()> {
+        if let Some(expected_files) = &self.expected_files {
+            ensure!(
+                catalog::hash_exported_dist(
+                    &self.repo,
+                    &self.commit,
+                    self.path.as_deref(),
+                    &txn.scratch("verify-dist"),
+                    custom_ssh,
+                )?
+                .files
+                    == *expected_files,
+                Catalog,
+                "catalog file hashes do not match git dist"
+            );
+        }
+        Ok(())
+    }
+}
+
 /// Bare-clone into scratch and verify the selected revision from its Git objects.
 fn clone_revision(txn: &Txn, fetch: &Fetch, name: &str, custom_ssh: bool) -> Result<Cloned> {
     let repo = txn.scratch(name);
@@ -3329,21 +3356,6 @@ fn clone_revision(txn: &Txn, fetch: &Fetch, name: &str, custom_ssh: bool) -> Res
             "catalog manifest does not match git revision"
         );
     }
-    if let Some(expected_files) = fetch.files {
-        ensure!(
-            catalog::hash_exported_dist(
-                &repo,
-                &commit,
-                path.as_deref(),
-                &txn.scratch("verify-dist"),
-                custom_ssh,
-            )?
-            .files
-                == *expected_files,
-            Catalog,
-            "catalog file hashes do not match git dist"
-        );
-    }
     Ok(Cloned {
         repo,
         commit,
@@ -3392,24 +3404,14 @@ fn adopt(
     enabled: bool,
     custom_ssh: bool,
 ) -> Result<InstallResult> {
+    if !enabled {
+        cloned.verify_undeployed_dist(txn, custom_ssh)?;
+    }
     let (staged, relative, key) = place_clone(txn, state, &cloned, &source, custom_ssh)?;
     let m = &cloned.manifest;
     let current = revision(&staged, m, custom_ssh)?;
     if enabled {
-        let staged = txn.deploy(
-            &m.id,
-            &relative,
-            cloned.path.as_deref(),
-            &current.commit,
-            custom_ssh,
-        )?;
-        if let Some(expected) = &cloned.expected_files {
-            ensure!(
-                catalog::hash_files(&staged)? == *expected,
-                Catalog,
-                "catalog file hashes do not match git dist"
-            );
-        }
+        cloned.stage_verified_dist(txn, &relative, custom_ssh)?;
     }
     let mut installed = Installed {
         source: source.clone(),
@@ -6681,6 +6683,43 @@ mod tests {
                 .unwrap()
                 .already_installed
         );
+    }
+
+    #[test]
+    fn download_from_catalog_rejects_mismatched_dist_hashes() {
+        let id = "ab93b236-d66d-5fc1-9cbc-3eaa4cf4ddcc";
+        let ws = Ws::new(id);
+        let catalog_dir = ws.dir.join("catalog");
+        let location = catalog_dir.to_str().unwrap();
+        catalog::register(location, ws.author.source(), "v0.1.0").unwrap();
+        let mut root = catalog::list(location).unwrap();
+        root["verified"] = true.into();
+        crate::test_support::write_json(&catalog_dir.join("catalog.json"), &root);
+        let m = Manager::open_with(
+            &ws.root,
+            Options {
+                catalog: Some(location.to_owned()),
+                custom_ssh: false,
+            },
+        )
+        .unwrap();
+        let path = catalog_dir.join(format!("packages/{id}/versions/0.1.0/release.json"));
+        let original = fs::read(&path).unwrap();
+        let mut release: catalog::Release = serde_json::from_slice(&original).unwrap();
+        release.files.get_mut("index.js").unwrap().sha256 = "0".repeat(64);
+        crate::test_support::write_json(&path, &serde_json::to_value(release).unwrap());
+        let error = ws.refuses("catalog", || m.download_from_catalog(id, None));
+        assert_eq!(
+            error.to_string(),
+            "catalog file hashes do not match git dist"
+        );
+
+        fs::write(path, original).unwrap();
+        let downloaded = m.download_from_catalog(id, None).unwrap();
+        assert!(!downloaded.enabled);
+        assert!(m.state().unwrap().packages[id].catalog.is_some());
+        assert!(!ws.dist().exists());
+        ws.no_leftovers();
     }
 
     #[test]

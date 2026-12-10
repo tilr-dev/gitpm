@@ -677,6 +677,51 @@ fn catalog_updates_can_alternate_git_and_build_revisions() {
 }
 
 #[test]
+fn build_to_git_update_without_source_rejects_mismatched_dist_hashes() {
+    for enabled in [true, false] {
+        let f = Fixture::new(false);
+        let app = common::author(&f.dir.join("source"), ID, "widget");
+        publish_repo(&f, &app, ID, "1.0.0");
+        let m = f.manager();
+        m.install_from_catalog(ID, None).unwrap();
+        if !enabled {
+            m.disable(ID).unwrap();
+        }
+        f.no_clone();
+        gitpm::scaffold::commit(&app, "1.1.0").unwrap();
+        let release =
+            catalog::register(f.catalog.to_str().unwrap(), app.to_str().unwrap(), "v1.1.0")
+                .unwrap();
+        let path = f
+            .catalog
+            .join(format!("packages/{ID}/versions/1.1.0/release.json"));
+        let mut mismatched = release.clone();
+        mismatched.files.get_mut("index.js").unwrap().sha256 = sha(b"different bytes");
+        fs::write(&path, serde_json::to_vec(&mismatched).unwrap()).unwrap();
+
+        let before = f.snapshot();
+        let error = m.update(ID).unwrap_err();
+        assert_eq!(error.kind(), "catalog", "{error}");
+        assert!(
+            error
+                .to_string()
+                .contains("catalog file hashes do not match git dist"),
+            "{error}"
+        );
+        assert_eq!(f.snapshot(), before);
+        f.no_clone();
+
+        fs::write(path, serde_json::to_vec(&release).unwrap()).unwrap();
+        m.update(ID).unwrap();
+        let state = m.state().unwrap();
+        assert_eq!(state.packages[ID].current.version, "1.1.0");
+        assert!(state.packages[ID].build.is_none());
+        assert_eq!(state.is_active(ID), enabled);
+        assert_eq!(f.dist().exists(), enabled);
+    }
+}
+
+#[test]
 fn joint_build_upgrade_uses_the_joint_dependency_solution() {
     let f = Fixture::new(false);
     let app = common::author(
