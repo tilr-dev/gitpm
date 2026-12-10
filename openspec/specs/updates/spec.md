@@ -354,6 +354,8 @@ The joint update solver SHALL keep each linked package's recorded version and de
 - **THEN** it reports the same dev-link status and discovered release information without modifying state or deployed entries
 
 ### Requirement: Updates scope link availability discovery
+**ID**: updates-scope-link-availability-discovery
+
 Updating a linked package SHALL discover availability only for the targeted link. Joint updates SHALL restrict link availability discovery to linked records. If an update cannot find an availability row for a link it is processing, it SHALL return a `workspace` error.
 
 #### Scenario: An unrelated source is unreachable
