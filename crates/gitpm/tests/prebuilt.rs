@@ -381,7 +381,14 @@ fn build_without_recorded_catalog_refuses_release_updates() {
     let manager = Manager::open_with(&f.root, Options::default()).unwrap();
     manager.install_release(&release).unwrap();
     let state = manager.state().unwrap();
-    assert!(state.packages[ID].build.as_ref().unwrap().location.is_none());
+    assert!(
+        state.packages[ID]
+            .build
+            .as_ref()
+            .unwrap()
+            .location
+            .is_none()
+    );
     f.no_clone();
     let before = f.snapshot();
 
