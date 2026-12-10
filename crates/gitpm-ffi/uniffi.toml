@@ -4,6 +4,3 @@
 module_name = "Gitpm"
 # GitpmFFI.h + GitpmFFI.modulemap: the C module the Swift file imports.
 ffi_module_name = "GitpmFFI"
-
-[bindings.kotlin]
-package_name = "gitpm"

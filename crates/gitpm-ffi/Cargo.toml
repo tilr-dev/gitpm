@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "UniFFI bindings (Swift/Kotlin) for gitpm"
+description = "UniFFI bindings (Swift) for gitpm"
 
 [lib]
 name = "gitpm_ffi"

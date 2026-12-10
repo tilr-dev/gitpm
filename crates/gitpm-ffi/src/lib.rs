@@ -1,4 +1,4 @@
-//! UniFFI bindings for native apps (Swift/Kotlin). All CLI operations: open a
+//! UniFFI bindings for native apps (Swift). All CLI operations: open a
 //! workspace, browse a catalog, install/update/rollback/enable/disable/forget/restore,
 //! plan and confirm uninstall, fork, replace a package by a fork and switch back,
 //! bring `dist/` in line with state (`syncDist`), check repository access,

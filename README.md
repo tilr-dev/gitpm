@@ -1508,7 +1508,7 @@ gitpm update all                  # apply the compatible set atomically
 ```
 
 The library exposes `Manager::update_all_plan()` and `Manager::update_all()`;
-Swift/Kotlin bindings expose the same operations. Both return `UpdateAllPlan`
+The Swift bindings expose the same operations. Both return `UpdateAllPlan`
 with `updates`, new dependency `installs`, `kept_back` entries (selected and
 latest versions and a `reason`: `constraints`, `missing_dependency` or
 `no_longer_replaces`, whose `Display` is the message the CLI prints) and `unchanged`
@@ -1698,7 +1698,7 @@ candidate tags with blob filtering to verify package manifests.
 ## Swift bindings
 
 `crates/gitpm-ffi` wraps the library with UniFFI: the Swift module `Gitpm` over the C module
-`GitpmFFI` (names in `crates/gitpm-ffi/uniffi.toml`; Kotlin package `gitpm`). Link the static
+`GitpmFFI` (names in `crates/gitpm-ffi/uniffi.toml`). Link the static
 library and use the generated API:
 
 ```swift
