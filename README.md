@@ -200,6 +200,8 @@ installing its packages again in a new root. There is no migration reader; forei
 formats are refused unchanged with `unsupported`.
 
 Check and updates query releases without fetching into the author's repository.
+Updating a single link looks up release availability only for that link. Joint
+updates limit link availability checks to linked records.
 Update results carry `dev_linked` disposition with a structured availability row
 and separate dependency problems. A newer release, no releases or an unreachable
 source is reported explicitly alongside link mode. Even an explicit `--ref`,

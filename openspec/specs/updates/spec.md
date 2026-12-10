@@ -7,6 +7,7 @@ Defines how installed packages move between revisions: single-package `update` (
 ## Requirements
 
 ### Requirement: Stable update moves to the newest release
+**ID**: updates-stable-update-moves-to-the-newest-release
 `update ID` SHALL fetch the origin and move to the newest release tag, across major versions and passing over pre-releases ("Major updates are marked", "Pre-releases are opt-in"). When already there it SHALL report `ID up to date (V)` and change nothing; otherwise `ID updated A → B` (same version, another commit: `ID updated V (old → new)`). Failures change nothing (errors). Verified by `workspace::update_and_rollback_swap_revisions_and_redeploy`.
 
 #### Scenario: Update and repeat
@@ -14,6 +15,7 @@ Defines how installed packages move between revisions: single-package `update` (
 - **THEN** the first prints `d135a7cf-1c63-549a-93cb-8f89656b2ced updated 0.1.0 → 0.2.0 (major)`, the second `d135a7cf-1c63-549a-93cb-8f89656b2ced up to date (0.2.0)`
 
 ### Requirement: Updates need no catalog
+**ID**: updates-updates-need-no-catalog
 `update ID` (any mode) and `update all` SHALL read releases and branches from the clone origin (set from `packages.<id>.source`) without catalog reads for unprotected Git packages. `check` SHALL use that origin when the catalog does not list them. Builds SHALL instead follow their recorded catalog, including unverified catalogs, without a catalog option. Verified by `workspace::update_and_rollback_swap_revisions_and_redeploy` (no catalog configured).
 
 #### Scenario: New dependency without a catalog
@@ -41,6 +43,7 @@ Defines how installed packages move between revisions: single-package `update` (
 - **THEN** it installs the former without Git and the latter through Git; explicit ref, branch, dev or detach transitions a build to Git, and new dependencies follow the dependency-resolution rules
 
 ### Requirement: Stable update never downgrades
+**ID**: updates-stable-update-never-downgrades
 An update that follows releases SHALL compare versions only and SHALL never downgrade; installed revisions are kept by commit (package-ids). A retracted, moved or broken installed release tag SHALL leave the package up to date with a warning, in `update ID` and `update all` alike. Verified by `stable_update_never_downgrades`, `update_all_does_not_downgrade_and_warns_about_moved_and_retracted_releases` and the tests the scenarios name.
 
 #### Scenario: Release commit of the installed version moved
@@ -57,6 +60,7 @@ An update that follows releases SHALL compare versions only and SHALL never down
 - **AND** this is covered by `a_deleted_tag_in_a_shared_clone_is_reported_not_fatal` and `a_broken_installed_release_tag_is_named_as_skipped`
 
 ### Requirement: Update mirrors the origin's tags
+**ID**: updates-update-mirrors-the-origin-s-tags
 An update of a Git package SHALL mirror the origin's tags (pruned and force-fetched): a deleted release disappears from the clone, a moved one is seen at its new commit (package-ids). When the deleted tag is the installed (newest) release, `update ID` and `update all` report the package up to date with a warning ("Stable update never downgrades"). Verified by `stable_update_follows_deleted_and_moved_upstream_tags`.
 
 #### Scenario: Deleted installed release tag
@@ -64,6 +68,7 @@ An update of a Git package SHALL mirror the origin's tags (pruned and force-fetc
 - **THEN** the tag disappears from the clone and `update ID` prints `ID up to date (V)` with `Warning: installed release ID@V no longer exists on the origin`, changing nothing
 
 ### Requirement: Explicit ref resolves against the origin
+**ID**: updates-explicit-ref-resolves-against-the-origin
 `update ID --ref REF` (and install) SHALL resolve REF by exact name: tag, fetched origin branch, commit ID (7 to 64 lowercase hex digits); `HEAD` SHALL mean the origin's default branch, recorded by name. Revision expressions and stale local branches SHALL be refused with `invalid_argument`. A tag or commit MAY go to an older version or keep the installed one elsewhere. Verified by `explicit_ref_to_the_moved_installed_tag_is_accepted` and `update_to_a_branch_uses_the_fetched_upstream_branch`.
 
 #### Scenario: Same version on another commit
@@ -83,6 +88,7 @@ An update of a Git package SHALL mirror the origin's tags (pruned and force-fetc
 - **THEN** the package is pinned to the tag's new commit and the CLI warns `release tag vV now points to COMMIT`
 
 ### Requirement: Branch mode follows the branch HEAD by commit
+**ID**: updates-branch-mode-follows-the-branch-head-by-commit
 `update ID` in branch mode SHALL move to the HEAD of the recorded origin branch, by commit (no version bump needed), and refuse with `version_conflict` when its history diverged ("ID: history of BRANCH diverged; automatic update refused") or the branch is gone. An explicit `--ref BRANCH` SHALL skip the ancestor check (the way back after a force-push). Verified by `branch_mode_follows_origin_head_and_refuses_diverged_history` and `a_branch_gone_from_the_origin_is_reported_not_fatal`.
 
 #### Scenario: Rewritten upstream
@@ -90,6 +96,7 @@ An update of a Git package SHALL mirror the origin's tags (pruned and force-fetc
 - **THEN** `update ID` (and `update ID --dev`) fails with `version_conflict` whose message names ID and whose structured error carries ID, and the workspace is unchanged, while `update ID --ref BRANCH` moves to the new HEAD
 
 ### Requirement: Local work blocks update and rollback
+**ID**: updates-local-work-blocks-update-and-rollback
 Update and rollback SHALL refuse lost work in the affected worktree, including staged files, with `local_changes`. The library message SHALL name the package and items; FFI SHALL preserve them and CLI print the message unchanged. Tags with the origin's object at the last fetch count as published; update also accepts currently published tags. Rollback stays offline.
 
 #### Scenario: Moved HEAD blocks rollback
@@ -114,6 +121,7 @@ Update and rollback SHALL refuse lost work in the affected worktree, including s
 - **THEN** update fails with `local_changes` and nothing changes
 
 ### Requirement: Rollback swaps current and previous
+**ID**: updates-rollback-swaps-current-and-previous
 `rollback ID` SHALL swap `current` and `previous` revisions and modes offline (no fetch) and redeploy retained Git or build output. Missing previous revisions, Git commits or cached builds SHALL fail with `no_previous_version`. It SHALL print `ID rolled back A → B` and refuse a target that breaks an installed dependent with `dependency_conflict` (dependencies, "Updates keep dependents working"). Verified by `rollback_to_a_pruned_commit_names_it`.
 
 #### Scenario: Previous revision needs a missing dependency
@@ -137,6 +145,7 @@ Update and rollback SHALL refuse lost work in the affected worktree, including s
 - **THEN** its output, release metadata and catalog provenance are restored locally, and current and previous modes and source kinds are swapped
 
 ### Requirement: Joint upgrade of all packages
+**ID**: updates-joint-upgrade-of-all-packages
 `update all` (`Manager::update_all`) SHALL resolve all installed packages together with PubGrub over the candidates of each package's mode ("Pre-releases are opt-in"), the installed revision as fallback and missing dependencies from the configured catalog; preferring newer versions, installed packages first in ID order, applied as one recoverable transaction. Each entry carries `major`. Verified by `update_all_coordinates_versions_and_adds_dependencies_atomically`.
 
 #### Scenario: App and dependency cross a major boundary together
@@ -144,6 +153,7 @@ Update and rollback SHALL refuse lost work in the affected worktree, including s
 - **THEN** `update all` moves both in one transaction and marks both lines `(major)`
 
 ### Requirement: update all never removes or downgrades
+**ID**: updates-update-all-never-removes-or-downgrades
 `update all` SHALL NOT remove or downgrade packages, SHALL preserve replacement bindings and disabled flags, SHALL solve only healthy packages and SHALL report each kept-back package with its latest version and `HeldBack.reason`; a broken state SHALL NOT fail the run. Verified by `update_all_does_not_downgrade_and_warns_about_moved_and_retracted_releases`, `update_all_skips_broken_consumers_and_never_reinstalls` and the tests the scenarios name.
 
 #### Scenario: Kept back
@@ -168,6 +178,7 @@ Update and rollback SHALL refuse lost work in the affected worktree, including s
 - **THEN** the dependency is installed from the catalog recorded disabled and not deployed, and it takes disabled providers as given; a new dependency an active package pulls is enabled and needs active providers as `update ID` does (`update_all_pulls_disabled_dependencies_for_a_disabled_consumer`, `update_all_enables_dependencies_of_active_consumers_only`)
 
 ### Requirement: update all honors each package's mode and refuses local work
+**ID**: updates-update-all-honors-each-package-s-mode-and-refuses-local-work
 `update all` SHALL take no target: it SHALL solve release-mode packages over their release tags, offer each branch-mode package its branch HEAD as only candidate, list the others in `unchanged` with a reason (`pinned`, `diverged`, `branch_gone`), and refuse lost work (`local_changes`) in any clone without partially deploying; moved release tags never fail it (package-ids). Verified by `update_all_preserves_local_work_and_never_partially_deploys` and `update_all_follows_each_mode`.
 
 #### Scenario: update all with --ref
@@ -188,6 +199,7 @@ Update and rollback SHALL refuse lost work in the affected worktree, including s
 - **AND** FFI preserves `id` `d135a7cf-1c63-549a-93cb-8f89656b2ced` and the lost-work items, and the workspace stays unchanged
 
 ### Requirement: update all dry run
+**ID**: updates-update-all-dry-run
 `update all --dry-run` (`update_all_plan`) SHALL resolve and stage payloads to validate them but SHALL NOT commit; output SHALL use `would be updated` / `would be installed` and end with `Nothing was changed.` Apply SHALL resolve again under the lock, so a preview is not a saved plan.
 
 #### Scenario: Preview
@@ -195,6 +207,7 @@ Update and rollback SHALL refuse lost work in the affected worktree, including s
 - **THEN** each package gets one line, the totals line ends with `Nothing was changed.` and `state.json` is unchanged
 
 ### Requirement: update all reports every package
+**ID**: updates-update-all-reports-every-package
 `UpdateAllPlan` (of `update_all_plan` and `update_all`) SHALL list every installed package in `updates`, `kept_back` or `unchanged` (with their version: packages that stay at their installed revision with no newer release, or with a `reason`); a package updated to a release older than its latest is in both `updates` and `kept_back`, and `installs` lists only new dependencies. The output is built from the plan alone. Verified by `update_all_plan_lists_unchanged_packages`.
 
 #### Scenario: One update, one current
@@ -203,6 +216,7 @@ Update and rollback SHALL refuse lost work in the affected worktree, including s
 - **AND** a broken consumer is in `unchanged` with its reason also when it has a newer release
 
 ### Requirement: update follows the recorded mode
+**ID**: updates-update-follows-the-recorded-mode
 Managed `update ID` SHALL follow recorded mode: release moves to the newest release, branch to HEAD, pinned stays with reason `pinned` (CLI: `ID pinned at V (REF)`). Explicit targets SHALL switch managed mode as at install. Links follow "Linked packages report releases without automatic replacement", including explicit targets. Verified by `workspace::update_follows_and_switches_the_recorded_mode`.
 
 #### Scenario: Pinned package
@@ -218,6 +232,7 @@ Managed `update ID` SHALL follow recorded mode: release moves to the newest rele
 - **THEN** the target and recorded mode follow install semantics: explicit ref, origin default branch or newest release respectively
 
 ### Requirement: An explicit return to releases may go down
+**ID**: updates-an-explicit-return-to-releases-may-go-down
 `update ID --release` SHALL move to the newest release also when it is below the installed version; following releases (`update ID` in release mode) never goes down. Verified by `workspace::stable_update_never_downgrades`.
 
 #### Scenario: Back to releases from above
@@ -229,6 +244,7 @@ Managed `update ID` SHALL follow recorded mode: release moves to the newest rele
 - **THEN** the installed commit is kept, the mode becomes release (a change), and the CLI warns `release tag v0.1.0 now points to COMMIT; the installed commit is kept`; this is covered by `return_to_releases_at_the_installed_version_keeps_the_commit`
 
 ### Requirement: A change of mode alone is a change
+**ID**: updates-a-change-of-mode-alone-is-a-change
 An update whose target resolves to the installed commit but records another mode SHALL write the new mode and report a change (`RevisionChange.changed`, `from` and `to` at the same commit; CLI `ID pinned at V (REF)`, `ID follows branch B at V`, `ID follows releases at V`). Verified by `workspace::update_follows_and_switches_the_recorded_mode`.
 
 #### Scenario: Pin at the installed commit
@@ -236,6 +252,7 @@ An update whose target resolves to the installed commit but records another mode
 - **THEN** it prints `d135a7cf-1c63-549a-93cb-8f89656b2ced pinned at 0.2.0 (v0.2.0)` and the record says `{"pinned": "v0.2.0"}`
 
 ### Requirement: Rollback restores revision and mode together
+**ID**: updates-rollback-restores-revision-and-mode-together
 `rollback ID` SHALL swap `current` with `previous` and the recorded mode with the mode `previous` carries (`previous.mode`, written by every update), so a rollback after `update ID --release` of a branch-mode package follows the branch again. This adds to "Rollback swaps current and previous". Verified by `workspace::update_follows_and_switches_the_recorded_mode`.
 
 #### Scenario: Branch, release, rollback
@@ -243,6 +260,7 @@ An update whose target resolves to the installed commit but records another mode
 - **THEN** it is back at the branch commit in branch mode `main`, and `previous` is the release with no `mode`
 
 ### Requirement: Protected packages update through their catalog
+**ID**: updates-protected-packages-update-through-their-catalog
 Protected packages SHALL update only to versions in their recorded verified catalog, whatever `Options.catalog` is. Git targets SHALL match recorded source, commit, path, manifest and hashes before any change (`catalog` otherwise); builds SHALL verify archive and files without Git. `update ID --detach` (`Manager::update_with`) SHALL drop protection and update from origin in one transaction. Verified by `workspace::protected_packages_update_only_to_catalog_versions`.
 
 #### Scenario: Newer tag not in the catalog
@@ -279,6 +297,7 @@ Protected packages SHALL update only to versions in their recorded verified cata
 - **THEN** recorded build provenance does not imply protection; an explicit ref, branch or dev target transitions a build to Git atomically, while protected Git packages require detach for refs
 
 ### Requirement: Major updates are marked
+**ID**: updates-major-updates-are-marked
 An update to a newer version outside the caret range of the installed one (a new MAJOR; for 0.x a new MINOR; for 0.0.x any newer version) SHALL be marked `major` in its `RevisionChange` and in each `update all` entry, and the CLI SHALL append ` (major)` to its line. Authors mark a breaking release only by its version number. A major update is not held back by itself; dependents stay protected by their own requirements. Verified by `workspace::major_updates_are_marked`.
 
 #### Scenario: Major line
@@ -294,6 +313,7 @@ An update to a newer version outside the caret range of the installed one (a new
 - **THEN** it fails with `dependency_conflict` and the workspace is unchanged (`cycles_resolve_and_updates_keep_dependents_working`)
 
 ### Requirement: Pre-releases are opt-in
+**ID**: updates-pre-releases-are-opt-in
 Install, update and `update all` SHALL never pick a pre-release implicitly. A pre-release SHALL be installed only when named (`--ref v1.3.0-beta.1`, `install-catalog ID --version 1.3.0-beta.1`, a dependency range naming it). Once one is installed in release mode, `update` and `update all` SHALL also consider newer pre-releases of the same MAJOR.MINOR.PATCH besides every newer release. A pre-release tag not considered never blocks an update. Verified by `workspace::pre_releases_are_opt_in`.
 
 #### Scenario: Newest tag is a pre-release
@@ -317,6 +337,7 @@ Install, update and `update all` SHALL never pick a pre-release implicitly. A pr
 - **THEN** `update` moves to `1.3.0-beta.2`, then to `1.3.0`, and never to `1.4.0-beta.1`
 
 ### Requirement: Linked packages report releases without automatic replacement
+**ID**: updates-linked-packages-report-releases-without-automatic-replacement
 Single-package update, update all and check SHALL retain link records and report link mode explicitly. They SHALL discover releases under existing source/selection policies without modifying the author repository and report a newer version with dev-linked, unchanged status. An explicit target MUST NOT silently convert a link into a managed installation.
 
 #### Scenario: A new release is available
@@ -332,6 +353,7 @@ Single-package update, update all and check SHALL retain link records and report
 - **THEN** results still identify it as dev-linked and unchanged
 
 ### Requirement: Link discovery failures stay explicit
+**ID**: updates-link-discovery-failures-stay-explicit
 When release discovery fails, results SHALL preserve link status and describe the availability problem without claiming the package is up to date.
 
 #### Scenario: Release source unavailable
@@ -339,6 +361,7 @@ When release discovery fails, results SHALL preserve link status and describe th
 - **THEN** its result retains link mode and an explicit discovery problem rather than reporting up to date
 
 ### Requirement: Joint updates keep link constraints and visibility
+**ID**: updates-joint-updates-keep-link-constraints-and-visibility
 The joint update solver SHALL keep each linked package's recorded version and dependencies as fixed constraints, never replace its contents or install dependencies on its behalf. Link disposition SHALL remain visible alongside dependency or availability problems. Dry-run results SHALL carry the same link disposition and release availability without writes. Healthy managed packages SHALL continue to update according to their own constraints and modes.
 
 #### Scenario: Mixed managed and linked packages
@@ -352,3 +375,16 @@ The joint update solver SHALL keep each linked package's recorded version and de
 #### Scenario: Preview
 - **WHEN** update all runs in dry-run mode with a linked package
 - **THEN** it reports the same dev-link status and discovered release information without modifying state or deployed entries
+
+### Requirement: Updates scope link availability discovery
+**ID**: updates-scope-link-availability-discovery
+
+Updating a linked package SHALL discover availability only for the targeted link. Joint updates SHALL restrict link availability discovery to linked records. If an update cannot find an availability row for a link it is processing, it SHALL return a `workspace` error.
+
+#### Scenario: An unrelated source is unreachable
+- **WHEN** a single linked package is updated in a workspace with an unrelated package whose source is unreachable
+- **THEN** the update reports the targeted link's availability without querying the unrelated source
+
+#### Scenario: Joint update includes managed packages
+- **WHEN** a joint update processes both managed and linked records
+- **THEN** discovery for link availability does not repeat lookups for managed records
