@@ -104,7 +104,6 @@ Published versions SHALL be immutable, with tag `vVERSION` and display `ID@VERSI
 - **WHEN** `--build-url` is `http://…` or the SHA-256 is malformed
 - **THEN** catalog register fails with `catalog` ("build URL must use HTTPS" / "invalid build SHA-256") and no release is published (an empty top-level `catalog.json` may already have been created)
 
-
 #### Scenario: Submodule inside dist
 - **WHEN** the release contains a Git submodule at `dist/vendor`
 - **THEN** publication succeeds, hashing the staged export with an empty `vendor/` directory
@@ -334,3 +333,10 @@ Verified by `declared_output_folders_install_redeploy_and_verify_catalog` and `i
 #### Scenario: Declared folder hashes
 - **WHEN** a Git release selects its root or a custom output folder
 - **THEN** catalog generation and verification hash exactly the same committed files as deployment
+
+### Requirement: Catalog publication reports dist symlink paths
+`catalog register` and `catalog update` SHALL reject a release with a symlink in its committed distribution with `unsupported` and report the repository-relative path of the symlink.
+
+#### Scenario: Symlink inside dist
+- **WHEN** a release selected for publication contains a symlink at `dist/link.js`
+- **THEN** publication fails with `unsupported` ("symlinks are not supported: dist/link.js")
