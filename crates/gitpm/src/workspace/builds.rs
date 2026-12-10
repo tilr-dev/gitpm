@@ -211,6 +211,8 @@ impl Manager {
         entry.mode = Mode::Release;
         entry.path = release.path.clone();
         entry.adopt(&release.manifest);
+        let active = state.is_active(id);
+        let ssh = self.options.custom_ssh;
         if release.build.is_some() {
             let build = BuildInstall {
                 location,
@@ -221,8 +223,11 @@ impl Manager {
                 txn.remove_worktree(id, &p.clone_folder(id))?;
             }
             entry.build = Some(build);
+            if active {
+                deploy_committed(txn, id, &entry, ssh)?;
+            }
         } else {
-            let ssh = self.options.custom_ssh;
+            entry.build = None;
             if let Ok(live) = source_repo(txn.root(), id, &p) {
                 if p.build.is_none() {
                     let checkout = installed_repo(txn.root(), id, &p)?;
@@ -264,17 +269,22 @@ impl Manager {
                 )?;
                 verify_catalog_release(&found.manifest, release, &output)?;
                 txn.worktree(id, &relative, &release.commit, ssh)?;
+                if active {
+                    deploy_committed(txn, id, &entry, ssh)?;
+                }
             } else {
                 let cloned = clone_revision(txn, &Fetch::release(release), "build-to-git", ssh)?;
-                let (_, _, key) = place_clone(txn, state, &cloned, &release.source, ssh)?;
+                if !active {
+                    cloned.verify_undeployed_dist(txn, ssh)?;
+                }
+                let (_, relative, key) = place_clone(txn, state, &cloned, &release.source, ssh)?;
                 entry.clone = key;
+                if active {
+                    cloned.stage_verified_dist(txn, &relative, ssh)?;
+                }
             }
-            entry.build = None;
         }
-        state.packages.insert(id.into(), entry.clone());
-        if state.is_active(id) {
-            deploy_committed(txn, id, &entry, self.options.custom_ssh)?;
-        }
+        state.packages.insert(id.into(), entry);
         Ok(RevisionChange {
             id: id.into(),
             from: p.current.clone(),

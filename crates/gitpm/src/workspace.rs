@@ -3231,6 +3231,31 @@ struct Cloned {
 }
 
 impl Cloned {
+    fn stage_verified_dist(&self, txn: &mut Txn, relative: &str, custom_ssh: bool) -> Result<()> {
+        let staged = txn
+            .deploy(
+                &self.manifest.id,
+                relative,
+                self.path.as_deref(),
+                &self.commit,
+                custom_ssh,
+            )
+            .map_err(|error| match error {
+                Error::Unsupported(_) if self.expected_files.is_some() => {
+                    Error::Unsupported("build contains a symlink".into())
+                }
+                other => other,
+            })?;
+        if let Some(expected) = &self.expected_files {
+            ensure!(
+                catalog::hash_files(&staged)? == *expected,
+                Catalog,
+                "catalog file hashes do not match git dist"
+            );
+        }
+        Ok(())
+    }
+
     /// Verify a catalog export that will never be activated in this transaction.
     fn verify_undeployed_dist(&self, txn: &Txn, custom_ssh: bool) -> Result<()> {
         if let Some(expected_files) = &self.expected_files {
@@ -3386,27 +3411,7 @@ fn adopt(
     let m = &cloned.manifest;
     let current = revision(&staged, m, custom_ssh)?;
     if enabled {
-        let staged = txn
-            .deploy(
-                &m.id,
-                &relative,
-                cloned.path.as_deref(),
-                &current.commit,
-                custom_ssh,
-            )
-            .map_err(|error| match error {
-                Error::Unsupported(_) if cloned.expected_files.is_some() => {
-                    Error::Unsupported("build contains a symlink".into())
-                }
-                other => other,
-            })?;
-        if let Some(expected) = &cloned.expected_files {
-            ensure!(
-                catalog::hash_files(&staged)? == *expected,
-                Catalog,
-                "catalog file hashes do not match git dist"
-            );
-        }
+        cloned.stage_verified_dist(txn, &relative, custom_ssh)?;
     }
     let mut installed = Installed {
         source: source.clone(),
