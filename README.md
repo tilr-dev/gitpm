@@ -1507,7 +1507,7 @@ gitpm update all --dry-run        # resolve and validate, without applying
 gitpm update all                  # apply the compatible set atomically
 ```
 
-The library exposes `Manager::update_all_plan()` and `Manager::update_all()`;
+The library exposes `Manager::update_all_plan()` and `Manager::update_all()`.
 The Swift bindings expose the same operations. Both return `UpdateAllPlan`
 with `updates`, new dependency `installs`, `kept_back` entries (selected and
 latest versions and a `reason`: `constraints`, `missing_dependency` or
