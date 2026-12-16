@@ -859,10 +859,39 @@ pub struct DistSync {
 pub struct SkippedDist {
     pub id: String,
     pub reason: String,
-    /// The clone is gone: uninstall or forget drops the record.
-    pub clone_missing: bool,
+    /// Use the kind for recovery advice and the reason for display.
+    pub kind: SkippedDistKind,
     pub link: Option<LinkDescriptor>,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SkippedDistKind {
+    CloneMissing,
+    CommitMissing,
+    BlockedNamespace,
+    Other,
+}
+impl From<pm::SkippedDistKind> for SkippedDistKind {
+    fn from(kind: pm::SkippedDistKind) -> Self {
+        match kind {
+            pm::SkippedDistKind::CloneMissing => Self::CloneMissing,
+            pm::SkippedDistKind::CommitMissing => Self::CommitMissing,
+            pm::SkippedDistKind::BlockedNamespace => Self::BlockedNamespace,
+            pm::SkippedDistKind::Other => Self::Other,
+        }
+    }
+}
+impl From<SkippedDistKind> for pm::SkippedDistKind {
+    fn from(kind: SkippedDistKind) -> Self {
+        match kind {
+            SkippedDistKind::CloneMissing => Self::CloneMissing,
+            SkippedDistKind::CommitMissing => Self::CommitMissing,
+            SkippedDistKind::BlockedNamespace => Self::BlockedNamespace,
+            SkippedDistKind::Other => Self::Other,
+        }
+    }
+}
+
 impl From<pm::DistSync> for DistSync {
     fn from(s: pm::DistSync) -> Self {
         Self {
@@ -876,7 +905,7 @@ impl From<pm::DistSync> for DistSync {
                 .map(|s| SkippedDist {
                     id: s.id,
                     reason: s.reason,
-                    clone_missing: s.clone_missing,
+                    kind: s.kind.into(),
                     link: s.link.map(Into::into),
                 })
                 .collect(),
@@ -896,7 +925,7 @@ impl From<DistSync> for pm::DistSync {
                 .map(|s| pm::SkippedDist {
                     id: s.id,
                     reason: s.reason,
-                    clone_missing: s.clone_missing,
+                    kind: s.kind.into(),
                     link: s.link.map(Into::into),
                 })
                 .collect(),
@@ -2269,7 +2298,7 @@ mod tests {
                     skipped: vec![pm::SkippedDist {
                         id: "2e39f1f3-22c4-5d8c-94fd-872d764ca554".into(),
                         reason: "clone missing".into(),
-                        clone_missing: true,
+                        kind: pm::SkippedDistKind::CloneMissing,
                         link: None,
                     }],
                     ..Default::default()
@@ -2499,6 +2528,30 @@ mod tests {
             uninstall_refusal(conflict.into()),
             Err(PmError::DependencyConflict { message }) if message == "m"
         ));
+    }
+
+    #[test]
+    fn dist_sync_round_trips_every_skip_kind_independently_of_reason() {
+        use pm::SkippedDistKind as K;
+        for (kind, expected) in [
+            (K::CloneMissing, SkippedDistKind::CloneMissing),
+            (K::CommitMissing, SkippedDistKind::CommitMissing),
+            (K::BlockedNamespace, SkippedDistKind::BlockedNamespace),
+            (K::Other, SkippedDistKind::Other),
+        ] {
+            let report = pm::DistSync {
+                skipped: vec![pm::SkippedDist {
+                    id: "70742621-8b0b-57a6-829c-00b17c94cdca".into(),
+                    reason: "display text".into(),
+                    kind,
+                    link: None,
+                }],
+                ..Default::default()
+            };
+            let ffi = DistSync::from(report.clone());
+            assert_eq!(ffi.skipped[0].kind, expected);
+            assert_eq!(pm::DistSync::from(ffi), report);
+        }
     }
 
     fn all_lost_work() -> Vec<pm::LostWork> {
@@ -2747,7 +2800,7 @@ mod tests {
             skipped: vec![pm::SkippedDist {
                 id: "70742621-8b0b-57a6-829c-00b17c94cdca".into(),
                 reason: "clone missing".into(),
-                clone_missing: true,
+                kind: pm::SkippedDistKind::CloneMissing,
                 link: None,
             }],
         };
@@ -2765,7 +2818,7 @@ mod tests {
                 (dist.skipped[0].id.as_str(), dist.skipped[0].reason.as_str()),
                 ("70742621-8b0b-57a6-829c-00b17c94cdca", "clone missing")
             );
-            assert!(dist.skipped[0].clone_missing);
+            assert_eq!(dist.skipped[0].kind, SkippedDistKind::CloneMissing);
         };
         let result = InstallResult::from(pm::InstallResult {
             id: "e7bdeedc-dd0d-5620-82cf-760780dfe975".into(),

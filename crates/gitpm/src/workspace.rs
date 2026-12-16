@@ -470,14 +470,24 @@ pub struct DistSync {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
 }
+/// Why an active package was skipped during dist reconciliation.
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SkippedDistKind {
+    CloneMissing,
+    CommitMissing,
+    BlockedNamespace,
+    /// Linked output, cached build or other deployment failures.
+    Other,
+}
+
 /// An active package left without `dist/` (see [`DistSync::skipped`]).
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct SkippedDist {
     pub id: String,
     pub reason: String,
-    /// The package's clone is gone (`reason` "clone missing"): only uninstalling or
-    /// forgetting it (which drops the record without confirmation) ends the skip.
-    pub clone_missing: bool,
+    /// Classifies the failure independently of the human-readable reason.
+    pub kind: SkippedDistKind,
     /// Link identity remains visible even when the author output is unavailable.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<crate::LinkDescriptor>,
@@ -2956,7 +2966,10 @@ impl Manager {
                         txn.delete_dist(&id)?;
                         plan.skipped.push(SkippedDist {
                             id: id.clone(),
-                            clone_missing: matches!(error, Error::RepositoryNotFound { .. }),
+                            kind: match error {
+                                Error::RepositoryNotFound { .. } => SkippedDistKind::CloneMissing,
+                                _ => SkippedDistKind::Other,
+                            },
                             link: state.packages[&id].link().cloned(),
                             reason: error.to_string(),
                         });
@@ -3126,7 +3139,7 @@ fn dist_drift_unstaged(
             plan.skipped.push(SkippedDist {
                 id: id.clone(),
                 reason: format!("dist/{id} is not a folder"),
-                clone_missing: false,
+                kind: SkippedDistKind::BlockedNamespace,
                 link: p.link().cloned(),
             });
             continue;
@@ -3143,7 +3156,7 @@ fn dist_drift_unstaged(
                 plan.skipped.push(SkippedDist {
                     id: id.clone(),
                     reason: format!("unexpected linked deployment entry: {}", leaf.display()),
-                    clone_missing: false,
+                    kind: SkippedDistKind::Other,
                     link: Some(link.clone()),
                 });
                 continue;
@@ -3152,7 +3165,7 @@ fn dist_drift_unstaged(
                 plan.skipped.push(SkippedDist {
                     id: id.clone(),
                     reason: format!("dev-linked output unavailable: {}", link.target),
-                    clone_missing: false,
+                    kind: SkippedDistKind::Other,
                     link: Some(link.clone()),
                 });
                 continue;
@@ -3172,7 +3185,7 @@ fn dist_drift_unstaged(
                 plan.skipped.push(SkippedDist {
                     id: id.clone(),
                     reason: "cached build missing".into(),
-                    clone_missing: false,
+                    kind: SkippedDistKind::Other,
                     link: None,
                 });
             }
@@ -3180,17 +3193,22 @@ fn dist_drift_unstaged(
         }
         let commit = format!("{}^{{commit}}", p.current.commit);
         let reason = match installed_repo(root, id, p) {
-            Err(Error::RepositoryNotFound { .. }) => Some(("clone missing", true)),
+            Err(Error::RepositoryNotFound { .. }) => {
+                Some(("clone missing", SkippedDistKind::CloneMissing))
+            }
             Err(error) => return Err(error),
             Ok(repo) => transport::require_object(&repo, &commit, custom_ssh)
                 .is_err()
-                .then_some(("installed commit missing from its clone", false)),
+                .then_some((
+                    "installed commit missing from its clone",
+                    SkippedDistKind::CommitMissing,
+                )),
         };
         match reason {
-            Some((reason, clone_missing)) => plan.skipped.push(SkippedDist {
+            Some((reason, kind)) => plan.skipped.push(SkippedDist {
                 id: id.clone(),
                 reason: reason.to_owned(),
-                clone_missing,
+                kind,
                 link: None,
             }),
             None => plan.deployed.push(id.clone()),
@@ -5883,7 +5901,7 @@ mod tests {
             [SkippedDist {
                 id: "95d14dc8-6dfc-5022-9fd1-7146ee6aee58".into(),
                 reason: "clone missing".into(),
-                clone_missing: true,
+                kind: SkippedDistKind::CloneMissing,
                 link: None,
             }]
         );
@@ -6078,7 +6096,7 @@ mod tests {
                 report.skipped[0].reason,
                 format!("dist/{id} is not a folder")
             );
-            assert!(!report.skipped[0].clone_missing);
+            assert_eq!(report.skipped[0].kind, SkippedDistKind::BlockedNamespace);
             assert_eq!(m.sync_dist().unwrap_err().kind(), "not_deployed");
             ws.refuses("workspace", || m.disable(id));
             ws.refuses("workspace", || m.uninstall(id, &[], true));
@@ -9308,8 +9326,6 @@ mod tests {
         }
     }
 
-    /// Only a missing clone is flagged `clone_missing` (the CLI's advice to uninstall or
-    /// forget depends on it); a missing installed commit is not.
     #[test]
     fn skipped_dists_say_structurally_whether_the_clone_is_missing() {
         let id = "ab93b236-d66d-5fc1-9cbc-3eaa4cf4ddcc";
@@ -9326,12 +9342,12 @@ mod tests {
             [SkippedDist {
                 id: id.into(),
                 reason: "installed commit missing from its clone".into(),
-                clone_missing: false,
+                kind: SkippedDistKind::CommitMissing,
                 link: None,
             }]
         );
         fs::remove_dir_all(ws.repo()).unwrap();
         let plan = m.sync_dist_plan().unwrap();
-        assert!(plan.skipped[0].clone_missing);
+        assert_eq!(plan.skipped[0].kind, SkippedDistKind::CloneMissing);
     }
 }
