@@ -1042,7 +1042,10 @@ not derive it. `enabled` is not `active`: a replaced package stays `enabled: tru
   `git ls-tree` and `git cat-file`, never the working tree: uncommitted edits in a clone are not deployed,
   nested folders and the executable bit are kept. Symlinks are refused with
   `unsupported`; submodules become empty directories and produce an actionable
-  warning (also during catalog registration and update). A revision
+  warning (also during catalog registration and update). Both `catalog register`
+  and `catalog update` reject symlinks in committed output with `unsupported`
+  and report their repository-relative path, for example
+  `symlinks are not supported: dist/link.js`. A revision
   without that folder is refused (`invalid_manifest`, "release … has no <folder>/ folder")
   instead of deploying an empty folder.
   Git attributes such as `export-ignore` and `export-subst` are not applied: all
