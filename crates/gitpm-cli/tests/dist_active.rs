@@ -89,6 +89,13 @@ impl Fixture {
         assert!(!out.status.success(), "{args:?} must fail");
         String::from_utf8(out.stderr).unwrap()
     }
+    fn assert_skip_without_hint(&self, id: &str, reason: &str) {
+        let stderr = self.fails(&["sync-dist"]);
+        assert!(stderr.contains("Error kind: not_deployed"), "{stderr}");
+        let warning = format!("Warning: {id}: dist not deployed ({reason})");
+        assert!(stderr.lines().any(|line| line == warning), "{stderr}");
+        assert!(!stderr.contains("Hint:"), "{stderr}");
+    }
     fn root(&self) -> PathBuf {
         self.dir.join("workspace")
     }
@@ -126,6 +133,11 @@ impl Fixture {
         self.git(&repo, &["add", "--all"]);
         self.git(&repo, &["commit", "-qm", "Fixture package"]);
         self.git(&repo, &["tag", "v0.1.0"]);
+    }
+    fn demo_repo(&self) -> (&'static str, PathBuf) {
+        let id = "dd3387ed-a5a3-5059-81ad-b1f6987a28f2";
+        self.create("demo", id, "demo");
+        (id, self.path("demo"))
     }
     fn original_and_fork(&self) {
         self.create(
@@ -924,6 +936,7 @@ fn a_uuid_path_that_is_not_a_folder_blocks_nothing_else() {
         "{stderr}"
     );
     assert!(!stderr.contains("clone is gone"), "{stderr}");
+    assert!(!stderr.contains("uninstall or forget"), "{stderr}");
     assert_eq!(
         f.dist("dd3387ed-a5a3-5059-81ad-b1f6987a28f2").as_deref(),
         Some("vendor 1")
@@ -976,6 +989,36 @@ fn a_uuid_path_that_is_not_a_folder_blocks_nothing_else() {
     assert_eq!(
         fs::read_to_string(dist.join("dan-blocked")).unwrap(),
         "file"
+    );
+}
+
+#[test]
+fn a_missing_commit_warns_without_a_recovery_hint() {
+    let f = Fixture::new();
+    let (id, repo) = f.demo_repo();
+    f.ok(&["install", repo.to_str().unwrap()]);
+    let path = f.root().join("state.json");
+    let mut state: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    state["packages"][id]["current"]["commit"] = "0".repeat(40).into();
+    fs::write(path, state.to_string()).unwrap();
+    fs::remove_dir_all(f.root().join("dist").join(id)).unwrap();
+
+    f.assert_skip_without_hint(id, "installed commit missing from its clone");
+}
+
+#[test]
+fn unavailable_linked_output_warns_without_a_recovery_hint() {
+    let f = Fixture::new();
+    let (id, repo) = f.demo_repo();
+    let source = repo.to_str().unwrap();
+    f.git(&repo, &["config", "remote.origin.url", source]);
+    f.ok(&["link", source]);
+    let output = repo.join("dist");
+    fs::remove_dir_all(&output).unwrap();
+
+    f.assert_skip_without_hint(
+        id,
+        &format!("dev-linked output unavailable: {}", output.display()),
     );
 }
 

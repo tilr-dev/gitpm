@@ -218,9 +218,11 @@ fn with_transient_server_info<T>(repo: &Path, operation: impl FnOnce() -> T) -> 
 
 #[test]
 fn local_source_clones_ignore_transient_server_info() {
+    let package_id = "71e491c8-518d-5990-951c-ee30686cebd0";
+    let dependency_id = "757fd5ca-2b6a-5b2f-8a5d-60980b028665";
     let f = Fixture::new();
-    let repo = fs::canonicalize(f.author("71e491c8-518d-5990-951c-ee30686cebd0")).unwrap();
-    let tag = f.release(&repo, "71e491c8-518d-5990-951c-ee30686cebd0", "1.0.0", &[]);
+    let repo = fs::canonicalize(f.author(package_id)).unwrap();
+    let tag = f.release(&repo, package_id, "1.0.0", &[(dependency_id, "^1.0")]);
     let source = repo.to_str().unwrap();
     // Control: real Git must reproduce the original error with this case.
     let out = with_transient_server_info(&repo, || {
@@ -242,23 +244,24 @@ fn local_source_clones_ignore_transient_server_info() {
     let cat = f.catalog("catalog");
     let release =
         with_transient_server_info(&repo, || catalog::register(&cat, source, &tag)).unwrap();
-    assert_eq!(release.manifest.id, "71e491c8-518d-5990-951c-ee30686cebd0");
+    assert_eq!(release.manifest.id, package_id);
     let sources = f.path("sources.txt");
     fs::write(&sources, source).unwrap();
-    with_transient_server_info(&repo, || {
+    let report = with_transient_server_info(&repo, || {
         catalog::update_sources(&cat, &sources, &mut |_| {})
     })
     .unwrap();
+    assert_eq!(report.releases, 1);
+    f.publish(&cat, dependency_id, "1.0.0", &[]);
     let manager = f.open(&cat);
-    let installed = with_transient_server_info(&repo, || {
-        manager.install_from_catalog("71e491c8-518d-5990-951c-ee30686cebd0", None)
-    })
-    .unwrap();
-    assert_eq!(installed.id, "71e491c8-518d-5990-951c-ee30686cebd0");
-    let clone = f.path("workspace").join(
-        manager.state().unwrap().packages["71e491c8-518d-5990-951c-ee30686cebd0"]
-            .clone_folder("71e491c8-518d-5990-951c-ee30686cebd0"),
-    );
+    let installed =
+        with_transient_server_info(&repo, || manager.install_from_catalog(package_id, None))
+            .unwrap();
+    assert_eq!(installed.id, package_id);
+    let state = manager.state().unwrap();
+    let package = &state.packages[package_id];
+    assert_eq!(package.dependencies[dependency_id], "^1.0");
+    let clone = f.path("workspace").join(package.clone_folder(package_id));
     assert_eq!(git(&clone, &["remote", "get-url", "origin"]), source);
     assert!(!clone.join("objects/info/packs_controlled").exists());
     assert!(!clone.join("objects/info/alternates").exists());
@@ -268,10 +271,10 @@ fn local_source_clones_ignore_transient_server_info() {
             &clone,
             &[
                 "show",
-                "refs/gitpm/71e491c8-518d-5990-951c-ee30686cebd0/current:dist/index.js"
+                &format!("refs/gitpm/{package_id}/current:dist/index.js")
             ]
         ),
-        "71e491c8-518d-5990-951c-ee30686cebd0 1.0.0"
+        format!("{package_id} 1.0.0")
     );
 }
 

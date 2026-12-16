@@ -1088,12 +1088,21 @@ that path fails with `workspace`. An active package whose
 clone or installed commit is gone is skipped, so it does not block an unrelated command;
 the CLI warns `Warning: ID: dist not deployed (clone missing); uninstall or forget ID to
 drop its record` (both drop a record whose clone is gone without asking; `sync-dist` never
-re-clones), decided by `SkippedDist.clone_missing`; a missing installed commit gets only
+re-clones). A missing installed commit gets only
 `Warning: ID: dist not deployed (installed commit missing from its clone)`.
 Any other deploy error fails the command. Every mutating result carries this report as
 `dist` (`DistSync`: `deployed`, `removed`, `unmanaged`, `skipped`, `warnings`; `enable`, `disable`,
 `forget` and `uninstall` return it directly); the CLI prints its warnings from there and
 an FFI host reads the same fields.
+
+`SkippedDist.kind` replaces the Rust `clone_missing` and FFI `cloneMissing` flags.
+Use `SkippedDistKind` for advice and `reason` for display. Only `CloneMissing` adds
+uninstall or forget advice to a package warning. For the first skipped package,
+`sync-dist` suggests reinstalling after uninstall or forget for `CloneMissing`, or
+removing or renaming the blocking path for `BlockedNamespace`. Neither `CommitMissing`
+nor `Other` (including missing linked output or cached builds) adds a hint.
+Serialized reports use `clone_missing`, `commit_missing`, `blocked_namespace` and `other`.
+
 Read-only commands, `list` and `check`, never reconcile `dist/` and open nothing: they
 read `state.json` without taking the lock, creating the workspace or completing an
 interrupted commit (the next command that opens the workspace does), so `list` works
