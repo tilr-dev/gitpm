@@ -1918,6 +1918,25 @@ fn uninstall_on_tty_asks_before_losing_work() {
 }
 
 #[test]
+fn install_names_the_first_extra_argument_and_creates_nothing() {
+    let f = Fixture::new();
+    let before = tree_snapshot(&f.dir);
+    for args in [
+        &["install", "a", "b", "c"][..],
+        &["install", "a", "b", "c", "d"],
+    ] {
+        let (success, stdout, stderr) = f.output(args);
+        assert!(!success);
+        assert!(stdout.is_empty());
+        assert_eq!(
+            stderr,
+            "error: unexpected argument 'c' found\n\nUsage: gitpm install <SOURCE> [ID]\n\nFor more information, try '--help'.\n"
+        );
+        assert_eq!(tree_snapshot(&f.dir), before);
+    }
+}
+
+#[test]
 fn usage_errors_name_the_problem_and_create_nothing() {
     let f = Fixture::new();
     for (args, message) in [
@@ -1927,19 +1946,19 @@ fn usage_errors_name_the_problem_and_create_nothing() {
         ),
         (
             &["catalog", "show", "extra"][..],
-            "catalog show: expected 0 argument(s), got 1",
+            "error: unexpected argument 'extra' found\n\nUsage: gitpm catalog show\n",
         ),
         (
             &["catalog", "links", "extra"][..],
-            "catalog links: expected 0 argument(s), got 1",
+            "error: unexpected argument 'extra' found\n\nUsage: gitpm catalog links\n",
         ),
         (
             &["catalog", "update", "extra"][..],
-            "catalog update: expected 0 argument(s), got 1",
+            "error: unexpected argument 'extra' found\n\nUsage: gitpm catalog update\n",
         ),
         (
             &["catalog", "register"][..],
-            "catalog register: expected 1 argument(s), got 0",
+            "error: missing required argument '<SOURCE>'\n\nUsage: gitpm catalog register <SOURCE> --ref <REF>\n",
         ),
         (
             &["catalog", "show", "--sources", "list.txt"][..],
@@ -1994,10 +2013,13 @@ fn usage_errors_name_the_problem_and_create_nothing() {
             ][..],
             "--force given more than once",
         ),
-        (&["update"][..], "update: expected 1 argument(s), got 0"),
+        (
+            &["update"][..],
+            "error: missing required argument '<ID>'\n\nUsage: gitpm update <ID>\n",
+        ),
         (
             &["rollback", "75494f24-1c7e-5480-9e39-738ff3d038c4", "c"][..],
-            "rollback: expected 1 argument(s), got 2",
+            "error: unexpected argument 'c' found\n\nUsage: gitpm rollback <ID>\n",
         ),
         (&["uninstall", "bad id"][..], "UUID"),
         (

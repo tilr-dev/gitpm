@@ -469,7 +469,7 @@ prints the provider's installed and declared versions.
 Output: stdout carries the result lines (one per affected package for workspace-mutating
 commands, JSON for `list`, `catalog links` and `catalog register`); everything else goes to stderr:
 `Warning: …` lines taken from the result (ignored metadata keys, skipped release tags,
-the dist report), `[y/N]` prompts with what they list, and failures. A failure prints
+the dist report), `[y/N]` prompts with what they list, and failures. Most failures print
 `Error: MESSAGE`, for a library error also `Error kind: KIND` (and one `  - item` line
 per lost item for `local_changes` outside update and rollback, whose message already
 lists them, and for an uninstall's `has_dependents`) and, where a gitpm command helps, one `Hint: …` line
@@ -477,6 +477,23 @@ naming it; the exit status is 1. The CLI checks only the command line (unknown, 
 or misplaced options, value sets, argument counts); domain rules and option
 combinations are the library's, which also returns everything the CLI prints, so a host
 gets the same through the FFI.
+
+For a missing or extra positional argument, gitpm names the first missing
+placeholder or unexpected value on stderr, shows the command's usage and suggests
+`--help`. It exits with status 1 before opening the workspace. For example,
+`gitpm install` reports `error: missing required argument '<SOURCE>'`. An extra
+argument looks like this:
+
+```console
+$ gitpm install a b c
+error: unexpected argument 'c' found
+
+Usage: gitpm install <SOURCE> [ID]
+
+For more information, try '--help'.
+```
+
+A library error includes the error kind and may suggest a recovery command.
 
 ```console
 $ gitpm forget 7e6e8392-7be8-55ae-bd03-2b430b1c5d59 && gitpm install ./hello
