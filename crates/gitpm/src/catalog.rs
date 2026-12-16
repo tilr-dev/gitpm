@@ -352,14 +352,43 @@ const WRITE_NEEDS_LOCAL: &str =
 /// missing local catalog never counts as "no catalog"; only the catalog writers create it.
 pub fn validate_location(location: &str) -> Result<()> {
     if local_file(location)?.is_some() {
-        ensure!(
-            fs::symlink_metadata(location).is_ok(),
-            InvalidArgument,
-            "catalog location {location} does not exist"
-        );
+        require_local_location(Path::new(location), location)?;
     }
     Ok(())
 }
+
+fn require_local_location(path: &Path, location: &str) -> Result<()> {
+    ensure!(
+        fs::symlink_metadata(path).is_ok(),
+        InvalidArgument,
+        "catalog location {location} does not exist"
+    );
+    Ok(())
+}
+
+/// Bind a manager's local catalog to the working directory used at open.
+pub(crate) fn resolve_manager_location(location: String) -> Result<String> {
+    let Some(file) = local_file(&location)? else {
+        return Ok(location);
+    };
+    let path = Path::new(&location);
+    if path.is_absolute() || location.is_empty() {
+        require_local_location(path, &location)?;
+        return Ok(location);
+    }
+
+    let mut resolved = std::env::current_dir()?.join(path);
+    require_local_location(&resolved, &location)?;
+    if file != path && resolved.extension().is_some_and(|ext| ext == "json") {
+        // Resolving "." inside a directory named "*.json" must keep using its index.
+        resolved.push("catalog.json");
+    }
+    resolved
+        .into_os_string()
+        .into_string()
+        .map_err(|_| Error::InvalidArgument("resolved catalog location is not UTF-8".into()))
+}
+
 /// True if `location` is a local folder or JSON file (not HTTP).
 pub fn is_local(location: &str) -> Result<bool> {
     Ok(local_file(location)?.is_some())
@@ -669,7 +698,8 @@ fn write_release(root: &Path, release: &Release) -> Result<()> {
     );
     let link = format!("versions/{version}/release.json");
     let release_path = root.join(&folder).join(&link);
-    if release_path.exists() {
+    let needs_write = !release_path.exists();
+    if !needs_write {
         let old: Release = serde_json::from_slice(&fs::read(&release_path)?)?;
         let mut candidate = release.clone();
         // Alternate Git refs can resolve to the same immutable commit.
@@ -679,18 +709,25 @@ fn write_release(root: &Path, release: &Release) -> Result<()> {
             VersionConflict,
             "version {id}@{version} already exists and is immutable"
         );
-    } else {
-        atomic_json(&release_path, release)?;
     }
-    if !index.versions.contains_key(version) {
-        index.versions.insert(version.clone(), link);
-    }
+    index.versions.entry(version.clone()).or_insert(link);
     let newest = summary_version(index.versions.keys().map(String::as_str))
         .require(Error::Catalog, "package has no versions")?;
-    let newest_release: Release =
-        serde_json::from_slice(&fs::read(root.join(&folder).join(&index.versions[newest]))?)?;
-    validate_release(&newest_release, id, newest)?;
-    index.latest = serde_json::to_value(IndexSummary::from_release(&newest_release))?;
+    let newest_path = root.join(&folder).join(&index.versions[newest]);
+    let summary = if needs_write && newest == version && newest_path == release_path {
+        IndexSummary::from_release(release)
+    } else {
+        let contents = fs::read(&newest_path)
+            .context(Error::Catalog, format!("cannot read release {id}@{newest}"))?;
+        let newest_release: Release = serde_json::from_slice(&contents)
+            .context(Error::Catalog, format!("invalid release {id}@{newest}"))?;
+        validate_release(&newest_release, id, newest)?;
+        IndexSummary::from_release(&newest_release)
+    };
+    index.latest = serde_json::to_value(summary)?;
+    if needs_write {
+        atomic_json(&release_path, release)?;
+    }
     atomic_json(&path, &index)?;
     // Publish directory links bottom-up, only when a child first appears.
     let parts: Vec<_> = folder.split('/').collect();
@@ -2998,6 +3035,33 @@ pub(crate) mod tests {
                 ["version"],
             "0.1.0"
         );
+    }
+
+    #[test]
+    fn failed_register_summary_regeneration_leaves_catalog_unchanged() {
+        let dir = TempDir::new("catalog-summary");
+        let id = "ab93b236-d66d-5fc1-9cbc-3eaa4cf4ddcc";
+        let author = Author::new(dir.join("repo"), id);
+        let cat = dir.join("catalog");
+        author.release("0.3.0");
+        register(loc(&cat), author.source(), "v0.3.0").unwrap();
+        author.release("0.2.0");
+
+        let path = cat.join(format!("packages/{id}/versions/0.3.0/release.json"));
+        let mut published = read(&path);
+        published["commit"] = json!("broken");
+        write_json(&path, &published);
+        let before = tree_hash(&cat);
+
+        let error = register(loc(&cat), author.source(), "v0.2.0").unwrap_err();
+        assert_eq!(error.kind(), "catalog");
+        assert_eq!(tree_hash(&cat), before);
+
+        fs::write(&path, "{broken").unwrap();
+        let before = tree_hash(&cat);
+        let error = register(loc(&cat), author.source(), "v0.2.0").unwrap_err();
+        assert_eq!(error.kind(), "catalog");
+        assert_eq!(tree_hash(&cat), before);
     }
 
     #[test]

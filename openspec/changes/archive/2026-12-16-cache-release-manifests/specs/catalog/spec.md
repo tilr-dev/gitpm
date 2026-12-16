@@ -1,8 +1,8 @@
 ## MODIFIED Requirements
 
 ### Requirement: check compares installed packages with their catalog or origin
-**ID**: catalog-check-compares-installed-packages-with-their-catalog-or-origin
-`check(root, catalog)` (CLI, FFI) SHALL NOT open a Manager, lock or create the workspace. Its only permitted workspace write is the manifest cache. It SHALL report one row per package with status, message, `source` and `problem`, plus replacements and unsatisfied dependencies. Git selection SHALL follow mode, verified protection (`other_catalog` under another catalog), selected catalog listing its source, then origin. Builds SHALL read recorded catalogs without Git.
+**ID**: check-compares-installed-packages-with-their-catalog-or-origin
+`check(root, catalog)` (CLI, FFI) SHALL NOT open a Manager, create the workspace or take its lock. It SHALL report one row per package with status, message, `source` and `problem`, plus replacements and unsatisfied dependencies. Git selection SHALL follow mode, verified protection (`other_catalog` under another catalog), selected catalog listing its source, then origin. Builds SHALL read recorded catalogs without Git. Verified by `check::check_without_catalog_reads_each_origin`.
 
 #### Scenario: Statuses
 - **WHEN** `check` reports a package
@@ -34,6 +34,7 @@
 - **WHEN** `d135a7cf-1c63-549a-93cb-8f89656b2ced` 0.1.0 was installed from `./greeter`, which now also has the tag `v0.2.0`, and no catalog is given (or the catalog does not list it)
 - **THEN** its row is `update_available` with latest `0.2.0` and source `origin`
 - **AND** the origin's tag and branch names are read with `git ls-remote`; candidates are checked newest first until a manifest with the requested ID is found, using a shallow fetch only on a cache miss, without checking out dist or changing the installed clone or state
+- **AND** only the manifest cache may be locked and written in the workspace
 - **AND** tags are compared by name: an origin tag of the installed version that points to another commit is `up_to_date` (stated limitation; the commit is not compared)
 
 #### Scenario: Recorded modes in check

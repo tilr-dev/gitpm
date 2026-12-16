@@ -2,7 +2,7 @@
 
 ### Requirement: Origin tag lookup is bounded and restricted
 **ID**: git-safety-origin-tag-lookup-is-bounded-and-restricted
-When the selected catalog lists the package source, `check` SHALL use it without querying origin. Otherwise it SHALL validate the source, resolve refs with bounded, allowlisted `ls-remote` and check candidates newest first until a match. Only misses SHALL require a disposable metadata fetch with `--depth=1 --filter=blob:none`. All input, timeout and SSH bounds SHALL apply. Only the manifest cache may change in the workspace.
+`check` SHALL use catalog release data for listed sources without querying origin. Otherwise it SHALL validate the source, resolve refs with bounded, allowlisted `ls-remote` and check candidates newest first until a match. Only cache misses SHALL fetch package metadata in a disposable repository with `--depth=1 --filter=blob:none`. All transport input, timeout and SSH bounds SHALL apply. Installed clones and workspace contents outside the manifest cache SHALL remain unchanged.
 
 #### Scenario: Bounds
 - **WHEN** `check` reads an origin's tags and branches

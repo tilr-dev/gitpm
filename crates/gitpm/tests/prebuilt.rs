@@ -374,10 +374,44 @@ fn git(repo: &std::path::Path, args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap().trim().into()
 }
 #[test]
+fn build_without_recorded_catalog_refuses_release_updates() {
+    let f = Fixture::new(false);
+    let repo = common::author(&f.dir.join("source"), ID, "widget");
+    let release = publish_repo(&f, &repo, ID, "1.0.0");
+    let manager = Manager::open_with(&f.root, Options::default()).unwrap();
+    manager.install_release(&release).unwrap();
+    let state = manager.state().unwrap();
+    assert!(
+        state.packages[ID]
+            .build
+            .as_ref()
+            .unwrap()
+            .location
+            .is_none()
+    );
+    f.no_clone();
+    let before = f.snapshot();
+
+    for target in [gitpm::Target::Recorded, gitpm::Target::Release] {
+        let error = manager
+            .update_with(ID, target, gitpm::UpdateOptions::default())
+            .unwrap_err();
+        assert_eq!(error.kind(), "invalid_argument");
+        assert!(matches!(
+            error,
+            gitpm::Error::InvalidArgument(message) if message == "no catalog configured"
+        ));
+        assert_eq!(f.snapshot(), before);
+        f.no_clone();
+    }
+}
+
+#[test]
 fn build_can_switch_to_git_and_rollback_in_both_directions() {
     for target in [
         gitpm::Target::Dev,
         gitpm::Target::Ref("v1.0.0".into()),
+        gitpm::Target::Ref("main".into()),
         gitpm::Target::Release,
     ] {
         let mut f = Fixture::new(true);
@@ -674,6 +708,51 @@ fn catalog_updates_can_alternate_git_and_build_revisions() {
         "local_changes"
     );
     assert_eq!(fs::read(clone.join("work.txt")).unwrap(), b"keep");
+}
+
+#[test]
+fn build_to_git_update_without_source_rejects_mismatched_dist_hashes() {
+    for enabled in [true, false] {
+        let f = Fixture::new(false);
+        let app = common::author(&f.dir.join("source"), ID, "widget");
+        publish_repo(&f, &app, ID, "1.0.0");
+        let m = f.manager();
+        m.install_from_catalog(ID, None).unwrap();
+        if !enabled {
+            m.disable(ID).unwrap();
+        }
+        f.no_clone();
+        gitpm::scaffold::commit(&app, "1.1.0").unwrap();
+        let release =
+            catalog::register(f.catalog.to_str().unwrap(), app.to_str().unwrap(), "v1.1.0")
+                .unwrap();
+        let path = f
+            .catalog
+            .join(format!("packages/{ID}/versions/1.1.0/release.json"));
+        let mut mismatched = release.clone();
+        mismatched.files.get_mut("index.js").unwrap().sha256 = sha(b"different bytes");
+        fs::write(&path, serde_json::to_vec(&mismatched).unwrap()).unwrap();
+
+        let before = f.snapshot();
+        let error = m.update(ID).unwrap_err();
+        assert_eq!(error.kind(), "catalog", "{error}");
+        assert!(
+            error
+                .to_string()
+                .contains("catalog file hashes do not match git dist"),
+            "{error}"
+        );
+        assert_eq!(f.snapshot(), before);
+        f.no_clone();
+
+        fs::write(path, serde_json::to_vec(&release).unwrap()).unwrap();
+        m.update(ID).unwrap();
+        let state = m.state().unwrap();
+        assert_eq!(state.packages[ID].current.version, "1.1.0");
+        assert!(state.packages[ID].build.is_none());
+        assert_eq!(state.is_active(ID), enabled);
+        assert_eq!(f.dist().exists(), enabled);
+    }
 }
 
 #[test]

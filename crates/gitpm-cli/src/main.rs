@@ -2,8 +2,8 @@
 //! prompts and command hints per error kind. Business logic lives in the gitpm library.
 use anyhow::{Result, bail, ensure};
 use gitpm::{
-    DistSync, Error as PmError, ListOptions, Manager, Options, ReplacementPlan, auth, catalog,
-    check, scaffold,
+    DistSync, Error as PmError, ListOptions, Manager, Options, ReplacementPlan, SkippedDistKind,
+    auth, catalog, check, scaffold,
 };
 use gitpm_cli::{catalog as catalog_text, check as check_text};
 use std::io::{self, IsTerminal, Write};
@@ -25,7 +25,12 @@ struct Invocation {
 fn main() {
     let mut invocation = Invocation::default();
     if let Err(error) = run(&mut invocation) {
-        eprintln!("Error: {error:#}");
+        let prefix = if error.is::<ArgumentError>() {
+            "error"
+        } else {
+            "Error"
+        };
+        eprintln!("{prefix}: {error:#}");
         if let Some(pm_error) = error.downcast_ref::<PmError>() {
             if let PmError::LocalChanges { items, .. }
             | PmError::HasDependents {
@@ -101,17 +106,15 @@ fn hint(invocation: &Invocation, error: &PmError) -> Option<String> {
         }
         PmError::NotDeployed { sync, .. } => {
             let skipped = sync.skipped.first()?;
-            if skipped.clone_missing {
-                let id = &skipped.id;
-                format!(
+            let id = &skipped.id;
+            match skipped.kind {
+                SkippedDistKind::CloneMissing => format!(
                     "`gitpm uninstall {id}` or `gitpm forget {id}` drops a package whose clone is gone; install it again to deploy it"
-                )
-            } else {
-                let path = format!("dist/{}", skipped.id);
-                if skipped.reason != format!("{path} is not a folder") {
-                    return None;
+                ),
+                SkippedDistKind::BlockedNamespace => {
+                    format!("remove or rename `dist/{id}` and run `gitpm sync-dist` again")
                 }
-                format!("remove or rename `{path}` and run `gitpm sync-dist` again")
+                SkippedDistKind::CommitMissing | SkippedDistKind::Other => return None,
             }
         }
         _ => return None,
@@ -369,7 +372,7 @@ fn warn_dist(sync: &DistSync) {
         eprintln!("Warning: {path} belongs to no known package or is not a folder; left as it is");
     }
     for skipped in &sync.skipped {
-        if skipped.clone_missing {
+        if skipped.kind == SkippedDistKind::CloneMissing {
             eprintln!(
                 "Warning: {}: dist not deployed ({}); uninstall or forget {} to drop its record",
                 skipped.id, skipped.reason, skipped.id
@@ -831,6 +834,55 @@ fn catalog_command(args: &mut Vec<String>, help: bool) -> Result<()> {
     }
     Ok(())
 }
+#[derive(Debug)]
+struct ArgumentError(String);
+
+impl std::fmt::Display for ArgumentError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Keep positional validation and the short usage in sync. Options have already
+/// been removed, so only required positionals contribute to the minimum.
+fn validate_arguments(command: &str, args: &[String], from_source: bool) -> Result<()> {
+    let (required, suffix): (&[&str], &str) = match command {
+        "catalog show" | "catalog update" | "list" | "check" | "catalog links" | "sync-dist" => {
+            (&[], "")
+        }
+        "dependency add" => (&["<PACKAGE>", "<DEPENDENCY>", "<REQUIREMENT>"], ""),
+        "dependency update" => (&["<PACKAGE>", "<OLD>", "<NEW>", "<REQUIREMENT>"], ""),
+        "dependency remove" => (&["<PACKAGE>", "<DEPENDENCY>"], ""),
+        "fork" if from_source || !args.is_empty() => return Ok(()),
+        "fork" => (&["<ID>"], " [ID...] --into <DIR>"),
+        "auth" => (&["check", "<GIT_URL>"], ""),
+        "commit" => (&["<REPO>", "<VERSION>"], ""),
+        "remote" => (&["<REPO>", "<URL>"], ""),
+        "install" | "download" => (&["<SOURCE>"], " [ID]"),
+        "catalog register" => (&["<SOURCE>"], " --ref <REF>"),
+        "init" => (&["<NAME>"], " --into <DIR>"),
+        "link" => (&["<LOCAL_PACKAGE_PATH>"], ""),
+        "packages" => (&["<DIR>"], ""),
+        "replace" | "replace-check" | "replace-resolve" => (&["<ORIGINAL>"], " --with <PROVIDER>"),
+        _ => (&["<ID>"], ""),
+    };
+    let max = required.len() + usize::from(matches!(command, "install" | "download"));
+    let problem = if let Some(missing) = required.get(args.len()) {
+        format!("missing required argument '{missing}'")
+    } else if let Some(extra) = args.get(max) {
+        format!("unexpected argument '{extra}' found")
+    } else {
+        return Ok(());
+    };
+    let usage = std::iter::once(command)
+        .chain(required.iter().copied())
+        .collect::<Vec<_>>()
+        .join(" ");
+    Err(anyhow::Error::msg(ArgumentError(format!(
+        "{problem}\n\nUsage: gitpm {usage}{suffix}\n\nFor more information, try '--help'."
+    ))))
+}
+
 fn run(invocation: &mut Invocation) -> Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let root = option(&mut args, "--root")?
@@ -983,25 +1035,7 @@ fn run(invocation: &mut Invocation) -> Result<()> {
         !matches!(command, "replace" | "replace-check" | "replace-resolve") || with.is_some(),
         "{command} needs --with PROVIDER"
     );
-    let expected = match command {
-        "catalog show" | "catalog update" | "list" | "check" | "catalog links" | "sync-dist" => 1,
-        "dependency add" => 4,
-        "dependency update" => 5,
-        "dependency remove" => 3,
-        // fork ID [ID...]: one or more installed IDs.
-        "fork" if from.is_some() => args.len(),
-        "fork" => args.len().max(2),
-        "auth" | "commit" | "remote" => 3,
-        // install SOURCE [ID]: a positional package ID instead of --package.
-        "install" | "download" if args.len() == 3 => 3,
-        _ => 2,
-    };
-    ensure!(
-        args.len() == expected,
-        "{command}: expected {} argument(s), got {}; use --help",
-        expected - 1,
-        args.len() - 1
-    );
+    validate_arguments(command, &args[1..], from.is_some())?;
     let id = args.get(1).map(String::as_str).unwrap_or("");
     *invocation = Invocation {
         command: command.to_owned(),
@@ -1506,6 +1540,26 @@ fn run(invocation: &mut Invocation) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blocked_namespace_hint_survives_rewording() {
+        let error = PmError::NotDeployed {
+            message: String::new(),
+            sync: Box::new(DistSync {
+                skipped: vec![gitpm::SkippedDist {
+                    id: "demo".into(),
+                    kind: SkippedDistKind::BlockedNamespace,
+                    reason: "deployment path occupied".into(),
+                    link: None,
+                }],
+                ..Default::default()
+            }),
+        };
+        assert_eq!(
+            hint(&Invocation::default(), &error).as_deref(),
+            Some("remove or rename `dist/demo` and run `gitpm sync-dist` again")
+        );
+    }
 
     #[test]
     fn every_command_has_a_usage_block() {
