@@ -115,11 +115,10 @@ jobs:
       # nextest does not run doctests; the full tier runs them with cargo.
       - if: env.TIER == 'default'
         run: cargo test --workspace --locked --doc
-      - name: Test specification workflow event routing and CI tiers
+      - name: Test CI tiers
         run: |
           python3 -m venv "$RUNNER_TEMP/workflow-tests"
           "$RUNNER_TEMP/workflow-tests/bin/pip" install PyYAML==6.0.2
-          "$RUNNER_TEMP/workflow-tests/bin/python" scripts/test_spec_change_workflow.py
           "$RUNNER_TEMP/workflow-tests/bin/python" scripts/test_ci_workflow.py
       # Smoke test of the CLI binary as installed: the binary is already built for the
       # tests above (no rebuild); its tests cover --help, this checks --version against

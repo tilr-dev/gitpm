@@ -13,9 +13,6 @@ scripts/build-apple.sh           universal macOS staticlib + Swift bindings
 scripts/package-cli.sh           release archive of the `gitpm` binary (release.yml)
 ```
 
-The shared specification authorization checker for pull requests into main is documented
-in [Specification authorization checker](docs/spec-change.md), including local use.
-
 The CI `gitleaks` check on pushes, pull requests and merge queue groups scans HEAD
 and all its ancestors, excluding unrelated fetched branches. Run the same scan locally:
 
