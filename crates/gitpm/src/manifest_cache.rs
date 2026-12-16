@@ -85,6 +85,7 @@ impl<'a> Cache<'a> {
         }
     }
 
+    /// Cache writes are best effort. A failure only costs a future Git read.
     pub fn store(&self, commit: &str, packages: &[Package]) -> Result<()> {
         if let Some(pending) = self.pending {
             pending.0.borrow_mut().insert(

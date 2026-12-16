@@ -1139,7 +1139,7 @@ removing or renaming the blocking path for `BlockedNamespace`. Neither `CommitMi
 nor `Other` (including missing linked output or cached builds) adds a hint.
 Serialized reports use `clone_missing`, `commit_missing`, `blocked_namespace` and `other`.
 
-`list` and `check` never reconcile `dist/`. Only `check` can populate the manifest
+`list` and `check` never reconcile `dist/`. `check` can populate the manifest
 cache in an existing workspace. Both read `state.json` without taking the workspace
 lock, creating the workspace or completing an
 interrupted commit (the next command that opens the workspace does), so `list` works
@@ -1494,7 +1494,7 @@ pm.replace("c19e4ca3-3f37-5b79-8e3c-b87c6ec12cb9", "c19e4ca3-3f37-5b79-8e3c-b87c
 pm.set_enabled_with(id, false, force)?;  pm.forget_with(id, force)?;
 let sync = pm.sync_dist()?;   // dist/ = active packages; Err(NotDeployed) if some cannot be
 pm.list()?;  pm.state()?;  pm.check()?;  pm.browse_catalog()?;  pm.catalog_release(id, None)?;
-// Views without a Manager or lock. check may populate the manifest cache.
+// Views without a Manager or workspace lock. check may populate the manifest cache.
 gitpm::list_with(root, &gitpm::ListOptions { provides: Some("theme".into()) })?;
 gitpm::check::check(root, Some(catalog))?;
 ```

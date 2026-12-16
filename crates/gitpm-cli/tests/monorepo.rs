@@ -157,6 +157,13 @@ impl Fixture {
     fn state(&self) -> serde_json::Value {
         serde_json::from_str(&self.ok(&["list"])).unwrap()
     }
+    fn install_commit(&self, id: &str) -> String {
+        self.ok(&["install", self.source(), id]);
+        self.state()["packages"][id]["current"]["commit"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
     fn dist(&self, id: &str) -> String {
         fs::read_to_string(self.dir.join("workspace/dist").join(id).join("index.js")).unwrap()
     }
@@ -355,11 +362,16 @@ fn repository_tags_without_the_package_are_ignored_without_warnings() {
         f.source(),
         "76a9b591-60f3-5c7f-9e1c-31648fc73bfd",
     ]);
+    // Warm the cache while the tag still contains store. Update and reinstall
+    // must both follow the replacement tag and select the older release.
+    f.release("store", "2.0.0");
+    let check = f.ok(&["check", "--no-catalog"]);
+    assert!(check.contains("update available"), "{check}");
     fs::remove_dir_all(f.mono.join("packages/store")).unwrap();
     f.write("theme", "2.0.0", "");
     f.git(&f.mono, &["add", "--all"]);
     f.git(&f.mono, &["commit", "-q", "-m", "drop store"]);
-    f.git(&f.mono, &["tag", "v2.0.0"]);
+    f.git(&f.mono, &["tag", "-fa", "v2.0.0", "-m", "New target"]);
     let check = f
         .command(env!("CARGO_BIN_EXE_gitpm"))
         .args(["--root", f.dir.join("workspace").to_str().unwrap(), "check"])
@@ -378,6 +390,10 @@ fn repository_tags_without_the_package_are_ignored_without_warnings() {
         String::from_utf8_lossy(&update.stderr)
     );
     assert!(!String::from_utf8_lossy(&update.stderr).contains("Warning:"));
+    assert_eq!(
+        f.dist("76a9b591-60f3-5c7f-9e1c-31648fc73bfd"),
+        "store 1.0.0"
+    );
     f.ok(&["uninstall", "76a9b591-60f3-5c7f-9e1c-31648fc73bfd"]);
     let install = f.run(&[
         "install",
@@ -1554,11 +1570,7 @@ fn manifest_cache_is_shared_across_commands_and_tracks_moved_tags() {
     let store = "76a9b591-60f3-5c7f-9e1c-31648fc73bfd";
     let theme = "f851f609-bb81-52d6-bfef-33798624782c";
     let check = ["check", "--no-catalog"];
-    f.ok(&["install", f.source(), store]);
-    let state = f.state();
-    let first = state["packages"][store]["current"]["commit"]
-        .as_str()
-        .unwrap();
+    let first = f.install_commit(store);
     let (out, trace) = f.traced(&check);
     assert!(out.contains("up to date"), "{out}");
     assert!(trace.contains("ls-remote"), "{trace}");
@@ -1599,6 +1611,46 @@ fn manifest_cache_is_shared_across_commands_and_tracks_moved_tags() {
     let (again, trace) = f.traced(&check);
     assert_eq!(again, moved);
     assert!(!trace.contains("fetch --depth"), "{trace}");
+}
+
+#[test]
+fn manifest_cache_survives_removal_of_the_last_clone() {
+    let f = Fixture::new();
+    let store = "76a9b591-60f3-5c7f-9e1c-31648fc73bfd";
+    let first = f.install_commit(store);
+    f.ok(&["uninstall", store]);
+    assert_eq!(f.clones(), 0);
+    let entry = format!("{first}.cache");
+    assert!(
+        fs::read_dir(f.dir.join("workspace/manifest-cache"))
+            .unwrap()
+            .any(|source| source.unwrap().path().join(&entry).is_file())
+    );
+
+    // The new release needs payload verification, the historical one does not.
+    f.release("store", "2.0.0");
+    let (_, trace) = f.traced(&["install", f.source(), store]);
+    assert_eq!(f.dist(store), "store 2.0.0");
+    assert!(
+        !trace.contains(&format!("show {first}:packages/")),
+        "{trace}"
+    );
+}
+
+#[test]
+fn check_reads_git_when_the_manifest_cache_is_unavailable() {
+    let f = Fixture::new();
+    let store = "76a9b591-60f3-5c7f-9e1c-31648fc73bfd";
+    f.ok(&["install", f.source(), store]);
+    // A regular file blocks directory creation even under a privileged test user.
+    let cache = f.dir.join("workspace/manifest-cache");
+    fs::remove_dir_all(&cache).unwrap();
+    fs::write(&cache, "occupied").unwrap();
+    f.release("store", "2.0.0");
+    let (out, trace) = f.traced(&["check", "--no-catalog"]);
+    assert!(out.contains("update available"), "{out}");
+    assert!(trace.contains("fetch --depth"), "{trace}");
+    assert_eq!(fs::read_to_string(cache).unwrap(), "occupied");
 }
 
 #[test]
