@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: check compares installed packages with their catalog or origin
-**ID**: catalog-check
+**ID**: catalog-check-compares-installed-packages-with-their-catalog-or-origin
 `check(root, catalog)` (CLI, FFI) SHALL NOT open a Manager, lock or create the workspace. Its only permitted workspace write is the manifest cache. It SHALL report one row per package with status, message, `source` and `problem`, plus replacements and unsatisfied dependencies. Git selection SHALL follow mode, verified protection (`other_catalog` under another catalog), selected catalog listing its source, then origin. Builds SHALL read recorded catalogs without Git.
 
 #### Scenario: Statuses

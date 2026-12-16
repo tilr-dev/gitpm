@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Origin tag lookup is bounded and restricted
-**ID**: git-safety-origin-tag-lookup
+**ID**: git-safety-origin-tag-lookup-is-bounded-and-restricted
 When the selected catalog lists the package source, `check` SHALL use it without querying origin. Otherwise it SHALL validate the source, resolve refs with bounded, allowlisted `ls-remote` and check candidates newest first until a match. Only misses SHALL require a disposable metadata fetch with `--depth=1 --filter=blob:none`. All input, timeout and SSH bounds SHALL apply. Only the manifest cache may change in the workspace.
 
 #### Scenario: Bounds
