@@ -811,6 +811,24 @@ pub const CATALOG_NO_LONGER_VERIFIED: &str = "catalog no longer verified";
 /// Refusal of a catalog operation without a catalog location.
 pub(crate) const NO_CATALOG: &str = "no catalog configured";
 
+/// Discover availability for selected packages without reading the full workspace.
+pub(crate) fn check_packages<'a>(
+    packages: impl IntoIterator<Item = (&'a String, &'a Installed)>,
+    options: &crate::Options,
+) -> Result<Vec<CheckRow>> {
+    let state = State {
+        packages: packages
+            .into_iter()
+            .map(|(id, installed)| (id.clone(), installed.clone()))
+            .collect(),
+        ..State::default()
+    };
+    if state.packages.is_empty() {
+        return Ok(Vec::new());
+    }
+    check_state(&state, options.catalog.as_deref(), options.custom_ssh)
+}
+
 /// Rows of `state` against the catalog at `location`; without one, a protected package
 /// is compared with the verified catalog it was installed from (read once per location;
 /// a broken or unreadable one fails the check like a selected catalog).
