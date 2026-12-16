@@ -1,6 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Origin tag lookup is bounded and restricted
+**ID**: git-safety-origin-tag-lookup
 When the selected catalog lists the package source, `check` SHALL use it without querying origin. Otherwise it SHALL validate the source, resolve refs with bounded, allowlisted `ls-remote` and check candidates newest first until a match. Only misses SHALL require a disposable metadata fetch with `--depth=1 --filter=blob:none`. All input, timeout and SSH bounds SHALL apply. Only the manifest cache may change in the workspace.
 
 #### Scenario: Bounds
@@ -31,6 +32,7 @@ When the selected catalog lists the package source, `check` SHALL use it without
 ## ADDED Requirements
 
 ### Requirement: Workspace release manifest cache
+**ID**: git-safety-workspace-release-manifest-cache
 Workspace check, install and update SHALL share complete release layouts in manifest-cache/ keyed by recorded Git source and full commit ID. Each entry SHALL include package manifests and paths and persist until explicitly removed. A hit SHALL require no network access for those manifests. Mutable refs SHALL always be resolved against origin before reuse, with no fallback to previously seen refs.
 
 #### Scenario: Commands share immutable metadata
