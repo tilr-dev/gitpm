@@ -7,6 +7,7 @@ Defines how gitpm talks to system `git` and `curl` safely: one subprocess bounda
 ## Requirements
 
 ### Requirement: One subprocess boundary
+**ID**: git-safety-one-subprocess-boundary
 All subprocesses of the library (system `git` and `curl`) SHALL be started from the internal transport module, the planned switch point to embedded implementations; no other gitpm library module SHALL start processes. Single source for the library's I/O rule: the library SHALL NOT print, prompt, read stdin or read environment variables itself; a setting that depends on the environment is passed in by the caller. Verified by `no_env::garbage_pm_environment_is_ignored`.
 
 #### Scenario: SSH setting from the environment
@@ -18,6 +19,7 @@ All subprocesses of the library (system `git` and `curl`) SHALL be started from 
 - **THEN** results are the same as with a clean environment
 
 ### Requirement: Git never waits for input
+**ID**: git-safety-git-never-waits-for-input
 Repository git commands SHALL use closed stdin, `GIT_TERMINAL_PROMPT=0`, empty `GIT_ASKPASS`, `credential.interactive=never`, `http.lowSpeedLimit=1`/`http.lowSpeedTime=20`, and the "Batch SSH command" policy. The `auth check` ls-remote and `core.sshCommand` probe SHALL be killed after 10 s (`git`, "timed out after 10s"). Verified by `transport::system::tests::git_never_reads_stdin_or_prompts`.
 
 #### Scenario: Wedged git
@@ -57,18 +59,24 @@ Repository git commands SHALL use closed stdin, `GIT_TERMINAL_PROMPT=0`, empty `
 - **THEN** the five-second connect timeout, twenty-second total timeout and 16 MiB streaming bound terminate it with `http`; builds alone follow at most five HTTPS-only redirects
 
 ### Requirement: No option injection
+**ID**: git-safety-no-option-injection
 Single source for option-like input: ID components starting with `-` SHALL be refused with `invalid_id` before any git call, and user refs starting with `-` with `invalid_argument` ("invalid git ref") before they reach git; user refs (install, update, register) SHALL be resolved with `rev-parse --verify --end-of-options`, and positional names (sources, tags, paths) SHALL be passed after `--`. Verified by `identity::valid_part_accepts_1_to_80_safe_ascii_characters`.
 
 #### Scenario: Option-like install ref
 - **WHEN** the user runs `install SOURCE --ref --upload-pack=x`
-- **THEN** the source is cloned first, then the ref is refused with `invalid_argument` before any git command sees it, and the workspace is unchanged
-- **AND** this is covered by `model::resolve_ref_refuses_option_like_refs_and_resolves_commits`
+- **THEN** the library refuses the ref with `invalid_argument` before cloning the source or making any network request, and the workspace is unchanged
+- **AND** this is covered by `install_rejects_option_like_ref_before_clone`
+
+#### Scenario: Unknown install ref
+- **WHEN** the user runs `install SOURCE --ref missing` and the origin has no tag or branch named `missing`
+- **THEN** gitpm clones the source before reporting `invalid_argument` for the unknown ref
 
 #### Scenario: Malicious source name
 - **WHEN** a source or tag value is `--upload-pack=touch /tmp/x`
 - **THEN** it is refused or passed after `--`, and no option is interpreted by git
 
 ### Requirement: Credentials in URLs are the user's responsibility
+**ID**: git-safety-credentials-in-urls-are-the-user-s-responsibility
 gitpm SHALL rely on the user's Git credentials (SSH keys, agents, credential helpers) and SHALL NOT ask for, cache or write credentials. A source URL SHALL be used as given: credentials in it are passed to git, recorded and printed as they are; keeping secrets out of URLs is the user's job. Only `auth check` inspects URLs and refuses credentials in them (scenario "Token in URL"). Verified by `auth::rejects_embedded_credentials_before_starting_git`.
 
 #### Scenario: Credential URL given to install
@@ -86,6 +94,7 @@ gitpm SHALL rely on the user's Git credentials (SSH keys, agents, credential hel
 - **THEN** it fails with `invalid_argument` like "Token in URL", git is not started and the value is not printed
 
 ### Requirement: Read-only repository access check
+**ID**: git-safety-read-only-repository-access-check
 `auth check SOURCE` (`auth::check`, FFI `authCheck`) SHALL verify read access with `git ls-remote` only, without cloning or opening a workspace; an empty repository SHALL count as accessible; a failing check SHALL fail with `auth` (except at the time limit, see "Silent server"), its message the diagnosis of one category (host key, SSH denied, DNS, unreachable, TLS, not found, authentication) without raw git output; host key verification SHALL never be disabled.
 
 #### Scenario: Invalid input
@@ -103,6 +112,7 @@ gitpm SHALL rely on the user's Git credentials (SSH keys, agents, credential hel
 - **AND** this is covered by `auth::access_check_is_bounded`
 
 ### Requirement: Untracked files are detected regardless of git config
+**ID**: git-safety-untracked-files-are-detected-regardless-of-git-config
 Local-work detection SHALL see untracked and ignored files whatever the repository's `status.showUntrackedFiles` setting (every status listing passes `--untracked-files=all`), and SHALL bound the listing of unpublished commits. Verified by `lost_work::changed_paths_sees_untracked_files_whatever_the_status_config_says` and `lost_work::unpublished_commit_listing_is_bounded`.
 
 #### Scenario: Hidden untracked file
@@ -111,6 +121,7 @@ Local-work detection SHALL see untracked and ignored files whatever the reposito
 - **AND** uninstall planning uses the same status listing
 
 ### Requirement: URL rewrites do not hide clones
+**ID**: git-safety-url-rewrites-do-not-hide-clones
 Origin checks of shared clones SHALL compare sources so that a `url.*.insteadOf` rewrite in the user's Git config does not hide an existing clone. Verified by `a_url_rewrite_in_the_git_config_does_not_hide_the_shared_clone`.
 
 #### Scenario: insteadOf
@@ -118,6 +129,7 @@ Origin checks of shared clones SHALL compare sources so that a `url.*.insteadOf`
 - **THEN** it reuses the existing shared clone
 
 ### Requirement: Hermetic tests
+**ID**: git-safety-hermetic-tests
 The Rust tests run by `cargo test` SHALL NOT inherit the developer's `GITPM_*`/`PM_*` variables, `HOME` or Git config, and SHALL NOT use the network: `.cargo/config.toml` SHALL pin `GIT_CONFIG_GLOBAL` to `tests/gitconfig` and set `GIT_CONFIG_NOSYSTEM=1`, and CLI tests SHALL run the binary with a cleared environment (`env_clear`) and set their own `HOME`, `TMPDIR`, Git config and `GITPM_*` values. Verified by `no_env::garbage_pm_environment_is_ignored`.
 
 #### Scenario: Dagger suite
@@ -133,6 +145,7 @@ The Rust tests run by `cargo test` SHALL NOT inherit the developer's `GITPM_*`/`
 - **THEN** `cargo test` in this repository is unaffected
 
 ### Requirement: Origin tag lookup is bounded and restricted
+**ID**: git-safety-origin-tag-lookup-is-bounded-and-restricted
 `check` SHALL use catalog release data when the package source is listed, without querying origin. Otherwise it SHALL validate the source, read tag names with bounded, allowlisted `ls-remote`, then fetch candidates newest first with `--depth=1 --filter=blob:none`, reading only package metadata in a disposable repository. It SHALL stop when the requested release is found, leave installed clones and workspace unchanged, and retain all transport input, timeout and SSH bounds.
 
 #### Scenario: Bounds
@@ -161,6 +174,7 @@ The Rust tests run by `cargo test` SHALL NOT inherit the developer's `GITPM_*`/`
 - **THEN** fallback shallow-fetches v3.0.0 then v2.0.0 with blob filtering, reads manifests without checking out dist, and stops before v1.0.0
 
 ### Requirement: Local source clones use Git transport
+**ID**: git-safety-local-source-clones-use-git-transport
 Registration, catalog source discovery and package installation SHALL clone local sources through Git transport rather than copying their object directories. Transient server-info files disappearing while the source is read SHALL NOT prevent reading committed releases. Clones SHALL have their own objects and retain the original source as origin.
 
 #### Scenario: Transient server-info file disappears
@@ -170,6 +184,7 @@ Registration, catalog source discovery and package installation SHALL clone loca
 - **AND** installation records the dependency edges as usual
 
 ### Requirement: SSH settings for standalone operations
+**ID**: git-safety-ssh-settings-for-standalone-operations
 Standalone catalog and check operations, which reach remotes, SHALL offer `*_with_options` entry points accepting `&Options` and use the caller's SSH policy for every Git command. Local-only operations (authoring, package and release discovery) SHALL NOT offer `*_with_options` entry points. Existing entry points SHALL use default options. Verified by `custom_ssh_is_shared_by_auth_install_catalog_and_check`.
 
 #### Scenario: Explicit options for standalone operations
@@ -181,6 +196,7 @@ Standalone catalog and check operations, which reach remotes, SHALL offer `*_wit
 - **THEN** its SSH behavior is equivalent to its `*_with_options` variant with `Options::default()`
 
 ### Requirement: Typed network transport
+**ID**: git-safety-typed-network-transport
 The transport module SHALL expose a Transport trait with typed methods for clone, fetch, remote HEAD refresh, remote ref lookup, read-only access probes, catalog HTTP GET and artifact GET. Network callers SHALL use typed methods instead of raw network Git commands. The transport API visible to production callers SHALL contain only typed operations; raw Git helpers SHALL remain internal to the transport module. Transport failures SHALL retain the existing gitpm error kinds and messages.
 
 #### Scenario: Clone and fetch through the interface
@@ -201,6 +217,7 @@ The transport module SHALL expose a Transport trait with typed methods for clone
 - **THEN** artifact GET shares the bounded catalog HTTP handling while applying its build-specific HTTPS-only redirect policy
 
 ### Requirement: Typed release and catalog repository operations
+**ID**: git-safety-typed-release-and-catalog-repository-operations
 Release discovery, lost-work inspection, catalog generation, checks,
 revision resolution, package discovery and authentication support SHALL access
 Git through typed transport operations without assembling Git command arguments
@@ -223,6 +240,7 @@ repository mutations, SSH settings and execution bounds SHALL be preserved.
   SSH policy and errors through typed operations
 
 ### Requirement: Typed workspace Git operations
+**ID**: git-safety-typed-workspace-git-operations
 Production workspace management, including shared clones and forks, SHALL perform Git operations through typed methods of the internal transport trait. These callers SHALL NOT construct Git command argument lists or invoke raw Git or HTTP transport helpers. Existing behavior, output interpretation, SSH policy and error handling SHALL be preserved. Test fixture setup is outside this requirement.
 
 #### Scenario: Workspace revisions and shared clones
@@ -241,6 +259,7 @@ Production workspace management, including shared clones and forks, SHALL perfor
 - **AND** byte contents, executable permissions and existing symlink and submodule handling are preserved
 
 ### Requirement: Typed scaffold repository operations
+**ID**: git-safety-typed-scaffold-repository-operations
 Scaffold authoring SHALL use typed transport operations without assembling Git arguments. Operations SHALL preserve results, errors, SSH settings, execution bounds, identity, hooks, signing and rollback behavior. All production library callers SHALL use transport facades selecting the sole system implementation in one place. Test fixtures, unit and integration tests, and build scripts are outside this production-only boundary.
 
 #### Scenario: Initialize and release a package
