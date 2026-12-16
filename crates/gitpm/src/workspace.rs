@@ -6618,14 +6618,12 @@ mod tests {
                     row.status,
                     row.source,
                     row.latest.as_deref(),
-                    row.origin_latest.as_deref(),
                     row.update_available
                 ),
                 (
                     check::CheckStatus::UpToDate,
                     check::CheckSource::Catalog,
                     Some("0.2.0"),
-                    None,
                     false
                 ),
                 "{given:?}"

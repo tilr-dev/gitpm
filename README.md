@@ -955,6 +955,14 @@ Changed in 0.6 (no backward compatibility before 1.0; every entry is **BREAKING*
   kill also bounds SSH stalls. Other failures of the check are still `auth`. Migration: hosts that treat every failed check as `auth` also handle `git`
   (the server did not answer in time).
 
+Changed in 0.7 (unreleased):
+
+- **BREAKING:** Removed `CheckStatus::UpstreamNotInCatalog` and
+  `CheckRow.origin_latest` from Rust and `CheckStatus.upstreamNotInCatalog` and
+  `CheckRow.originLatest` from Swift. Remove the corresponding switch arms and
+  field accesses. For protected packages, `check` compares the installed version
+  with the catalog's `latest` without querying the origin.
+
 ## Working without a catalog
 
 A catalog is optional; the quickstart up to the catalog ran without one. `install GIT_SOURCE` (and `download GIT_SOURCE`) records
