@@ -69,7 +69,17 @@ Catalog commands (`catalog show`, `catalog links`, `catalog update`, `catalog re
 - **THEN** it prints the check table from each package's origin and exits 0
 
 ### Requirement: Option validation
-Before calling the library the CLI SHALL refuse syntax errors: unknown, repeated or misplaced options, conflicting options, values outside a fixed set and wrong argument counts. Usage errors SHALL omit `Error kind` and end with `; use --help` where applicable. The library SHALL check domain combinations. Verified by `usage_errors_name_the_problem_and_create_nothing`.
+Before calling the library the CLI SHALL reject unknown, repeated, misplaced or conflicting options, invalid fixed-set values and wrong argument counts. For the latter it SHALL name the first extra or missing argument, show one usage line and suggest `--help`, without counts. Usage errors SHALL omit `Error kind`. Other usage errors end with `; use --help` where applicable. The library SHALL check domain combinations. Verified by `usage_errors_name_the_problem_and_create_nothing`.
+
+#### Scenario: Extra argument after the optional install ID
+- **WHEN** the user runs `gitpm install a b c`
+- **THEN** stderr prints `error: unexpected argument 'c' found`, `Usage: gitpm install <SOURCE> [ID]` and `For more information, try '--help'.` on separate lines with one blank line between them
+- **AND** the command exits with status 1 and creates nothing
+
+#### Scenario: Missing required argument
+- **WHEN** the user runs `gitpm install`
+- **THEN** stderr prints `error: missing required argument '<SOURCE>'`, a blank line, `Usage: gitpm install <SOURCE> [ID]`, a blank line and `For more information, try '--help'.`
+- **AND** the command exits with status 1 and creates nothing
 
 #### Scenario: Ref, dev and release
 - **WHEN** the user runs `gitpm install SOURCE --ref x --dev`, `gitpm update ID --dev --release`, or passes `--channel`
@@ -147,7 +157,7 @@ The CLI SHALL print every warning a library result carries (ignored metadata key
 - **THEN** stderr contains the same `Warning: skipped release tag NAME: reason` line, taken from `RevisionChange.skipped` (`update ID`) or `UpdateAllPlan.skipped` (`update all`, also for packages that stay unchanged or kept back)
 
 ### Requirement: Errors and exit codes
-On failure the CLI SHALL print `Error: MESSAGE` to stderr, for a library error also `Error kind: KIND` (and one `  - item` line per lost item of `local_changes` outside update and rollback, or `has_dependents`) and, where a gitpm command helps, one `Hint: …` line naming it; usage errors print no kind. It SHALL exit with status 1 on failure, 0 on success. Verified by `uninstall_without_tty_refuses_and_lists_lost_work_including_stash`, `update_all_local_work_prints_the_library_message_unchanged`.
+Failures SHALL print `Error: MESSAGE` to stderr (`error:` for wrong argument counts). Library errors add `Error kind: KIND` (and one `  - item` line per lost item of `local_changes` outside update and rollback, or `has_dependents`) and, where a gitpm command helps, one `Hint: …` line naming it. Exit status SHALL be 1 on failure, 0 on success. Verified by `uninstall_without_tty_refuses_and_lists_lost_work_including_stash`, `update_all_local_work_prints_the_library_message_unchanged`.
 
 #### Scenario: Unknown ID
 - **WHEN** the user runs `gitpm update 918a06b8-4971-5358-8ae7-82d0218459ec`
