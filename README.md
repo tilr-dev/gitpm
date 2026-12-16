@@ -535,6 +535,12 @@ Changed in 0.5:
 
 Changed in 0.6 (no backward compatibility before 1.0; every entry is **BREAKING**):
 
+- **BREAKING:** Removed `CheckStatus::UpstreamNotInCatalog` and
+  `CheckRow.origin_latest` from Rust and `CheckStatus.upstreamNotInCatalog` and
+  `CheckRow.originLatest` from Swift. Remove the corresponding switch arms and
+  field accesses. For protected packages, `check` compares the installed version
+  with the catalog's `latest` without querying the origin.
+
 - **BREAKING:** Fork preserves dependency IDs and requirements. The unreleased inferred
   rewrite API is removed. Use library `repository_packages` / `edit_dependency`, FFI
   `repositoryPackages` / `editDependency`, or CLI `packages` / `dependency` to inspect

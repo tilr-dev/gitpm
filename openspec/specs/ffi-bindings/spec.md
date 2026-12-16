@@ -179,11 +179,12 @@ The warnings of moved and retracted release tags SHALL reach the host: `Revision
 - **THEN** the package is in `unchanged` with the warning `installed release ID@V no longer exists on the origin`
 
 ### Requirement: Catalog verification in records
-FFI records SHALL carry every field protected catalogs add: `CheckReport.catalogVerified`, the status `upstreamNotInCatalog` with `CheckRow.originLatest`, `CatalogOverview.verified`, `RevisionChange.detached`, `UnchangedReason.notInCatalog(version)` and `UnchangedReason.catalogUnavailable(reason)`; `update(id, target, detach)` SHALL take the detach flag (default `false`). Verified by `records_convert_field_by_field`.
+FFI records SHALL expose `CheckReport.catalogVerified`, `CatalogOverview.verified`, `RevisionChange.detached`, `UnchangedReason.notInCatalog(version)` and `UnchangedReason.catalogUnavailable(reason)`. For protected packages, `check` SHALL compare against the catalog without querying the origin. `update(id, target, detach)` SHALL take the detach flag (default `false`). Verified by `records_convert_field_by_field`.
 
 #### Scenario: Verified catalog from Swift
-- **WHEN** a host calls `check(root, location)` with a catalog whose `catalog.json` has `"verified": true`
-- **THEN** the report has `catalogVerified` true, and a protected package whose origin has a release the catalog lacks has status `upstreamNotInCatalog`, `originLatest` that version and `statusMessage` `upstream V not in catalog`
+- **WHEN** a host calls `check(root, location)` for a protected package installed at the verified catalog's latest version `0.2.0` and the origin has tag `v0.3.0`
+- **THEN** the report has `catalogVerified` true and the row has `source` `catalog`, `latest` `0.2.0`, `status` `upToDate` and `statusMessage` `up to date`
+- **AND** the origin is not queried
 
 #### Scenario: Detach from Swift
 - **WHEN** a host calls `update(id, .recorded, detach: true)` on a protected package
