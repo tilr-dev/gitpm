@@ -246,6 +246,10 @@ release mode), and `update ID` follows it:
 | `install SRC --ref feature` | `{"branch": "feature"}` | HEAD of `origin/feature`, by commit (no version bump needed) |
 | `install SRC --dev` | `{"branch": "main"}` (the origin's default branch, by name) | HEAD of `origin/main` |
 
+For `install`, the library rejects an empty ref or one starting with `-` (such as
+`--ref -x`) with `invalid_argument` before cloning the source or using the network.
+A well-formed ref that the origin lacks still fails after cloning.
+
 A ref is resolved against the origin by exact name: a tag, then an origin branch, then a
 commit ID (7 to 64 lowercase hex digits); `HEAD` is the origin's default branch, recorded
 by its name. A fresh clone finds a branch the origin has as `origin/BRANCH`; local

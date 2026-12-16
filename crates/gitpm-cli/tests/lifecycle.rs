@@ -2920,6 +2920,35 @@ fn update_past_a_broken_historical_tag_warns_about_it() {
     );
 }
 
+#[test]
+fn install_rejects_option_like_ref_before_clone() {
+    let f = Fixture::new();
+    let trace = f.dir.join("git.trace");
+    let install = |reference: &str| {
+        fs::write(&trace, "").unwrap();
+        let out = f
+            .pm()
+            .env("GIT_TRACE", &trace)
+            .args(["install", f.repo.to_str().unwrap(), "--ref", reference])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert!(!out.status.success(), "{reference}");
+        assert!(stderr.contains("Error kind: invalid_argument"), "{stderr}");
+        let log = fs::read_to_string(&trace).unwrap();
+        (stderr, log.contains("git clone "))
+    };
+
+    let (error, cloned) = install("-x");
+    assert!(error.contains("invalid git ref"), "{error}");
+    assert!(!cloned, "option-like ref triggered a clone");
+
+    // A plausible but missing name needs a clone, also proving the trace sees it.
+    let (error, cloned) = install("missing-branch");
+    assert!(error.contains("unknown ref missing-branch"), "{error}");
+    assert!(cloned, "missing ref did not trigger a clone");
+}
+
 /// `--ref` names exact refs only; the already-installed line says the recorded mode.
 #[test]
 fn refs_are_exact_and_the_mode_is_named() {
