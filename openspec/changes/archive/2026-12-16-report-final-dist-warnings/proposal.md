@@ -10,3 +10,7 @@ A command can stage the same package twice or discard its export during reconcil
 ## Impact
 
 The CLI and library report fewer misleading warnings. Catalog diagnostics and the report format stay unchanged.
+
+## Out of scope
+
+- Catalog diagnostics, host applications and changes to how packages are deployed.
