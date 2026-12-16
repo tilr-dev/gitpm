@@ -13,7 +13,9 @@ use crate::{
     check::{self, CheckRow},
     deps, identity,
     lost_work::{self, clean},
-    model::{manifest_json, package_manifest, resolve_ref, resolve_upstream_ref, revision},
+    model::{
+        manifest_json, package_manifest, resolve_ref, resolve_upstream_ref, revision, valid_git_ref,
+    },
     packages, releases, scaffold, transport,
     txn::{self, Txn},
     valid_id,
@@ -1037,6 +1039,9 @@ impl Manager {
         target: InstallTarget,
         force: bool,
     ) -> Result<InstallResult> {
+        if let InstallTarget::Ref(reference) = &target {
+            valid_git_ref(reference)?;
+        }
         self.fetch_package(source, package, &target, Activation::Install { force })
     }
     /// Clone, verify and record a package exactly as [`Manager::install_package`] does,
