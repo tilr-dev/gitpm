@@ -279,7 +279,18 @@ impl Txn {
             warnings: Vec::new(),
         })
     }
-    /// The live workspace root (read-only during the transaction).
+    /// Release metadata is independent of the installed state and its journal.
+    pub(crate) fn manifest_cache<'a>(
+        &'a self,
+        source: &'a str,
+    ) -> crate::manifest_cache::Cache<'a> {
+        crate::manifest_cache::Cache {
+            root: self.root(),
+            source,
+        }
+    }
+
+    /// The live workspace root (installed state is read-only during the transaction).
     pub(crate) fn root(&self) -> &Path {
         &self.root
     }

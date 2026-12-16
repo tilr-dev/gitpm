@@ -176,7 +176,7 @@ Single source for working without a catalog: a direct install SHALL record its s
 - **AND** `browse_catalog`, `catalog_release` and `install_from_catalog` fail with `invalid_argument` ("no catalog configured")
 
 ### Requirement: check compares installed packages with their catalog or origin
-`check(root, catalog)` (CLI, FFI) SHALL be read-only (no open, lock or creation), reporting one row per package with status, message, `source` and `problem`, plus replacements and unsatisfied dependencies. Git selection SHALL be by mode, verified protection (`other_catalog` under another catalog), selected catalog listing its source, then origin. Builds SHALL read recorded catalogs without Git. Verified by `check::check_without_catalog_reads_each_origin`.
+`check(root, catalog)` (CLI, FFI) SHALL NOT open a Manager, lock or create the workspace. Its only permitted workspace write is the manifest cache. It SHALL report one row per package with status, message, `source` and `problem`, plus replacements and unsatisfied dependencies. Git selection SHALL follow mode, verified protection (`other_catalog` under another catalog), selected catalog listing its source, then origin. Builds SHALL read recorded catalogs without Git.
 
 #### Scenario: Statuses
 - **WHEN** `check` reports a package
@@ -207,7 +207,7 @@ Single source for working without a catalog: a direct install SHALL record its s
 #### Scenario: Origin row
 - **WHEN** `d135a7cf-1c63-549a-93cb-8f89656b2ced` 0.1.0 was installed from `./greeter`, which now also has the tag `v0.2.0`, and no catalog is given (or the catalog does not list it)
 - **THEN** its row is `update_available` with latest `0.2.0` and source `origin`
-- **AND** the origin's tag and branch names are read with `git ls-remote`; candidate tags are shallow-fetched with `--depth=1 --filter=blob:none` newest first until a manifest with the requested ID is found, without checking out dist or changing the installed clone or workspace
+- **AND** the origin's tag and branch names are read with `git ls-remote`; candidates are checked newest first until a manifest with the requested ID is found, using a shallow fetch only on a cache miss, without checking out dist or changing the installed clone or state
 - **AND** tags are compared by name: an origin tag of the installed version that points to another commit is `up_to_date` (stated limitation; the commit is not compared)
 
 #### Scenario: Recorded modes in check

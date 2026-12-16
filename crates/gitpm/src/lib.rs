@@ -24,6 +24,7 @@ pub mod identity;
 pub mod list;
 mod lock;
 mod lost_work;
+mod manifest_cache;
 mod model;
 pub mod packages;
 pub mod releases;

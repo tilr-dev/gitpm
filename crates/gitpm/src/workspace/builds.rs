@@ -247,7 +247,13 @@ impl Manager {
                 let repo = txn.repo(&relative, &live)?;
                 clones::fetch_origin(&repo, true, ssh)?;
                 ensure_release_commit(&repo, release, ssh)?;
-                let found = updated_package(&repo, &release.commit, id, ssh)?;
+                let found = updated_package(
+                    txn.manifest_cache(&release.source),
+                    &repo,
+                    &release.commit,
+                    id,
+                    ssh,
+                )?;
                 ensure!(
                     found.subdir() == release.path.as_deref(),
                     Catalog,

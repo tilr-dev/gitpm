@@ -1,6 +1,7 @@
 //! Release tags are the shared source of truth for installs and catalog generation.
 use crate::catalog::version_key;
 use crate::error::{Error, Result, ensure};
+use crate::manifest_cache::Cache;
 use crate::{Manifest, model::resolve_ref, packages, transport, valid_id};
 use std::{collections::BTreeMap, path::Path};
 
@@ -52,11 +53,21 @@ pub(crate) fn discover_all_with_ssh(
     expected_id: Option<&str>,
     custom_ssh: bool,
 ) -> Result<Discovery> {
+    discover_cached(repo, expected_id, custom_ssh, None)
+}
+
+pub(crate) fn discover_cached(
+    repo: &Path,
+    expected_id: Option<&str>,
+    custom_ssh: bool,
+    cache: Option<Cache<'_>>,
+) -> Result<Discovery> {
     let names = transport::tags(repo, custom_ssh)?;
     discover_names_with_ssh(
         repo,
         expected_id,
         &names.lines().collect::<Vec<_>>(),
+        cache,
         custom_ssh,
     )
 }
@@ -66,6 +77,7 @@ pub(crate) fn discover_names_with_ssh(
     repo: &Path,
     expected_id: Option<&str>,
     names: &[&str],
+    cache: Option<Cache<'_>>,
     custom_ssh: bool,
 ) -> Result<Discovery> {
     let default_id;
@@ -116,7 +128,21 @@ pub(crate) fn discover_names_with_ssh(
         let commit = resolve_ref(repo, &reference, custom_ssh)?;
         let layout = layouts
             .entry(commit.clone())
-            .or_insert_with(|| packages::layout_at_with_ssh(repo, &commit, custom_ssh))
+            .or_insert_with(|| {
+                if let Some(packages) = cache.and_then(|c| c.read(&commit)) {
+                    return Ok(Some(packages::Layout {
+                        packages,
+                        problems: Vec::new(),
+                    }));
+                }
+                let layout = packages::layout_at_with_ssh(repo, &commit, custom_ssh)?;
+                if let (Some(cache), Some(layout)) = (cache, &layout)
+                    && layout.problems.is_empty()
+                {
+                    let _ = cache.store(&commit, &layout.packages);
+                }
+                Ok(layout)
+            })
             .clone();
         let (manifest, path) = match layout {
             Ok(None) => {
@@ -129,7 +155,16 @@ pub(crate) fn discover_names_with_ssh(
                             .map_err(|e| Error::invalid_manifest(e.to_string()))
                     },
                 ) {
-                    Ok(manifest) => (manifest, String::new()),
+                    Ok(manifest) => {
+                        let package = packages::Package {
+                            path: String::new(),
+                            manifest,
+                        };
+                        if let Some(cache) = cache {
+                            let _ = cache.store(&commit, std::slice::from_ref(&package));
+                        }
+                        (package.manifest, package.path)
+                    }
                     Err(e) => {
                         skip(format!("invalid manifest in release tag {name}: {e}"));
                         continue;

@@ -133,7 +133,7 @@ The Rust tests run by `cargo test` SHALL NOT inherit the developer's `GITPM_*`/`
 - **THEN** `cargo test` in this repository is unaffected
 
 ### Requirement: Origin tag lookup is bounded and restricted
-`check` SHALL use catalog release data when the package source is listed, without querying origin. Otherwise it SHALL validate the source, read tag names with bounded, allowlisted `ls-remote`, then fetch candidates newest first with `--depth=1 --filter=blob:none`, reading only package metadata in a disposable repository. It SHALL stop when the requested release is found, leave installed clones and workspace unchanged, and retain all transport input, timeout and SSH bounds.
+When the selected catalog lists the package source, `check` SHALL use it without querying origin. Otherwise it SHALL validate the source, resolve refs with bounded, allowlisted `ls-remote` and check candidates newest first until a match. Only misses SHALL require a disposable metadata fetch with `--depth=1 --filter=blob:none`. All input, timeout and SSH bounds SHALL apply. Only the manifest cache may change in the workspace.
 
 #### Scenario: Bounds
 - **WHEN** `check` reads an origin's tags and branches
@@ -157,7 +157,7 @@ The Rust tests run by `cargo test` SHALL NOT inherit the developer's `GITPM_*`/`
 - **THEN** `check` reports the catalog versions and never queries origin
 
 #### Scenario: Partial fallback skips absent packages
-- **WHEN** origin tags are v3.0.0 without the installed ID, v2.0.0 with that ID and v1.0.0 older
+- **WHEN** the cache is empty and origin tags are v3.0.0 without the installed ID, v2.0.0 with that ID and v1.0.0 older
 - **THEN** fallback shallow-fetches v3.0.0 then v2.0.0 with blob filtering, reads manifests without checking out dist, and stops before v1.0.0
 
 ### Requirement: Local source clones use Git transport
@@ -260,3 +260,30 @@ Scaffold authoring SHALL use typed transport operations without assembling Git a
 - **WHEN** the transport backend is replaced
 - **THEN** one selection point inside the transport module controls all production callers
 - **AND** the production boundary test rejects raw Git helpers and direct system backend access outside the transport
+
+### Requirement: Workspace release manifest cache
+Workspace check, install and update SHALL share complete release layouts in manifest-cache/ keyed by recorded Git source and full commit ID. Each entry SHALL include package manifests and paths and persist until explicitly removed. A hit SHALL require no network access for those manifests. Mutable refs SHALL always be resolved against origin before reuse, with no fallback to previously seen refs.
+
+#### Scenario: Commands share immutable metadata
+- **WHEN** install, check or update needs a manifest cached by an earlier command for the same source and resolved commit
+- **THEN** it reads that manifest locally, even offline, without another metadata fetch
+- **AND** any required clone or fetch for installation, ref resolution or package contents still takes place
+
+#### Scenario: Moved or deleted tag
+- **WHEN** a cached release tag resolves to another commit on origin
+- **THEN** lookup uses the new commit's manifest, fetching it on a miss, without changing installed version policy
+- **AND** if the tag disappears it is no longer a candidate, even if its manifest remains cached
+
+#### Scenario: Separate sources
+- **WHEN** two sources have the same commit
+- **THEN** a cache entry for one cannot satisfy the other
+
+#### Scenario: Cache unavailable
+- **WHEN** the cache cannot be written
+- **THEN** discovery can still return the manifests it read from Git
+- **AND** a partial layout must never be published as a complete cache entry
+
+#### Scenario: Explicit removal
+- **WHEN** the last installed clone for a source is removed
+- **THEN** its cached manifests remain available independently of installed state
+- **AND** deleting the cache causes the next lookup to load the metadata again
