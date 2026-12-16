@@ -628,27 +628,36 @@ pub(crate) fn export_dist(
         };
         packages::validate_path(name)?;
         let destination = target.join(name);
-        match (mode, kind) {
-            ("040000", "tree") => fs::create_dir_all(destination)?,
-            ("160000", "commit") => {
+        let shown = || {
+            if folder.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{folder}/{name}")
+            }
+        };
+        match kind {
+            "tree" => fs::create_dir_all(destination)?,
+            "commit" => {
                 fs::create_dir_all(destination)?;
                 warnings.push(format!("{folder}/{name} is a Git submodule; its files will not be installed and the directory will be empty. This is probably a mistake: commit built files to dist instead of a submodule."));
             }
-            ("100644" | "100755", "blob") => {
+            "blob" if mode == "120000" => {
+                fail!(Unsupported, "symlinks are not supported: {}", shown())
+            }
+            "blob" => {
+                let mode = u32::from_str_radix(mode, 8).map_err(|_| {
+                    Error::InvalidData(format!("invalid Git file mode {mode}: {}", shown()))
+                })?;
                 fs::create_dir_all(destination.parent().unwrap())?;
-                if mode == "100755" {
+                if mode & 0o111 != 0 {
                     executables.push(destination.clone());
                 }
                 blobs.push((oid.to_owned(), destination));
             }
             _ => fail!(
-                Unsupported,
-                "symlinks are not supported: {}",
-                if folder.is_empty() {
-                    name.to_owned()
-                } else {
-                    format!("{folder}/{name}")
-                }
+                InvalidData,
+                "unknown Git tree entry type {kind}: {}",
+                shown()
             ),
         }
     }
@@ -6964,6 +6973,63 @@ mod tests {
         fixture_git(&bad.path, &["commit", "-q", "-m", "symlink in dist"]);
         fixture_git(&bad.path, &["tag", "-f", "v0.1.0"]);
         ws.refuses("unsupported", || m.install(bad.source()));
+    }
+
+    #[test]
+    fn a_non_canonical_file_mode_in_dist_deploys_a_plain_file() {
+        let (ws, m) = Ws::installed("ab93b236-d66d-5fc1-9cbc-3eaa4cf4ddcc");
+        let bad = ws.other_author("bad", "86ca4dbd-0966-543b-a2cf-a2d5ea1d22f6");
+        let content = ws.dir.join("plain.txt");
+        fs::write(&content, "plain\n").unwrap();
+        let blob = fixture_git(&bad.path, &["hash-object", "-w", content.to_str().unwrap()]);
+        // The index and `mktree` canonicalize modes; a raw tree keeps the legacy `100664`.
+        let raw_tree = |tree: &str, extra: (&str, &str, &str)| {
+            let listing = fixture_git(&bad.path, &["ls-tree", tree]);
+            let mut entries: Vec<(&str, &str, &str)> = listing
+                .lines()
+                .map(|line| {
+                    let (meta, name) = line.split_once('\t').unwrap();
+                    let mut meta = meta.split(' ');
+                    let mode = meta.next().unwrap();
+                    (name, mode, meta.nth(1).unwrap())
+                })
+                .filter(|(name, ..)| *name != extra.0)
+                .chain([extra])
+                .collect();
+            // Git orders a subtree as if its name ended with `/`.
+            entries.sort_by_key(|(name, mode, _)| {
+                format!("{name}{}", if *mode == "040000" { "/" } else { "" })
+            });
+            let mut raw = Vec::new();
+            for (name, mode, oid) in entries {
+                raw.extend(format!("{} {name}\0", mode.trim_start_matches('0')).bytes());
+                raw.extend(
+                    (0..oid.len())
+                        .step_by(2)
+                        .map(|at| u8::from_str_radix(&oid[at..at + 2], 16).unwrap()),
+                );
+            }
+            let file = ws.dir.join("raw.tree");
+            fs::write(&file, raw).unwrap();
+            let args = ["hash-object", "-t", "tree", "-w", "--literally"];
+            fixture_git(&bad.path, &[&args[..], &[file.to_str().unwrap()]].concat())
+        };
+        let dist = raw_tree("HEAD:dist", ("plain.txt", "100664", &blob));
+        let root = raw_tree("HEAD", ("dist", "040000", &dist));
+        let commit = fixture_git(
+            &bad.path,
+            &["commit-tree", &root, "-p", "HEAD", "-m", "legacy mode"],
+        );
+        fixture_git(&bad.path, &["update-ref", "HEAD", &commit]);
+        fixture_git(&bad.path, &["tag", "-f", "v0.1.0"]);
+        m.install(bad.source()).unwrap();
+        let deployed = ws
+            .root
+            .join("dist/86ca4dbd-0966-543b-a2cf-a2d5ea1d22f6/plain.txt");
+        assert_eq!(fs::read_to_string(&deployed).unwrap(), "plain\n");
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&deployed).unwrap().permissions().mode();
+        assert_eq!(mode & 0o111, 0, "{mode:o}");
     }
 
     #[test]
