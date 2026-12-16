@@ -222,7 +222,7 @@ FFI records SHALL carry the version flags of the library results: `RevisionChang
 - **THEN** gitpm passes no SSH command of its own and git uses `GIT_SSH`, as `authCheck` does
 
 ### Requirement: Link capability and status cross the library boundary
-**ID**: ffi-bindings-link-capability-and-status-cross-the-library-boundary
+**ID**: links
 **BREAKING**: library and FFI SHALL expose the link operation, structured link descriptors in state/list, and link disposition with optional available version and discovery problem in check/update/update-all. Removal plans SHALL distinguish workspace entries from external targets. Link mode SHALL remain visible when availability is unknown or another problem occurs. CLI SHALL only render library results, without inferring mode or implementing version comparison or discovery policy.
 
 #### Scenario: Host discovers a release for a link
