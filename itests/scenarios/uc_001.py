@@ -87,11 +87,14 @@ def usage_case(name: str, doc: str, argv, needle: str, spec: str = OPT, fixture:
     case(fixture=fixture, spec=[spec])(fn)
 
 
+INSTALL_HELP = "\n\nUsage: gitpm install <SOURCE> [ID]\n\nFor more information, try '--help'.\n"
+
+
 for _args in [
     ("missing_install_source", "3. install without a source", ["install"],
-     "error: missing required argument '<SOURCE>'", f"{OPT}#missing-required-argument"),
+     "error: missing required argument '<SOURCE>'" + INSTALL_HELP, f"{OPT}#missing-required-argument"),
     ("extra_install_argument", "3. install with an argument after the optional ID", ["install", "a", "b", "c"],
-     "error: unexpected argument 'c' found", f"{OPT}#extra-argument-after-the-optional-install-id"),
+     "error: unexpected argument 'c' found" + INSTALL_HELP, f"{OPT}#extra-argument-after-the-optional-install-id"),
     ("missing_update_id", "3. update without an ID", ["update"], "error: missing required argument '<ID>'"),
     ("missing_commit_version", "3. commit with only the repository", ["commit", "@REPO"],
      "error: missing required argument '<VERSION>'"),
