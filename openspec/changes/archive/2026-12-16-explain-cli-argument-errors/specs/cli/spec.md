@@ -1,6 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Option validation
+**ID**: cli-option-validation
 Before calling the library the CLI SHALL reject unknown, repeated, misplaced or conflicting options, invalid fixed-set values and wrong argument counts. For the latter it SHALL name the first extra or missing argument, show one usage line and suggest `--help`, without counts. Usage errors SHALL omit `Error kind`. Other usage errors end with `; use --help` where applicable. The library SHALL check domain combinations. Verified by `usage_errors_name_the_problem_and_create_nothing`.
 
 #### Scenario: Extra argument after the optional install ID
@@ -36,6 +37,7 @@ Before calling the library the CLI SHALL reject unknown, repeated, misplaced or 
 - **AND** `--from` outside `fork`, and `--dry-run` outside `update all`/`sync-dist`, are refused as misplaced options
 
 ### Requirement: Errors and exit codes
+**ID**: cli-errors-and-exit-codes
 Failures SHALL print `Error: MESSAGE` to stderr (`error:` for wrong argument counts). Library errors add `Error kind: KIND` (and one `  - item` line per lost item of `local_changes` outside update and rollback, or `has_dependents`) and, where a gitpm command helps, one `Hint: …` line naming it. Exit status SHALL be 1 on failure, 0 on success. Verified by `uninstall_without_tty_refuses_and_lists_lost_work_including_stash`, `update_all_local_work_prints_the_library_message_unchanged`.
 
 #### Scenario: Unknown ID
