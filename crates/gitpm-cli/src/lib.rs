@@ -241,7 +241,6 @@ pub mod check {
                 source: CheckSource::Catalog,
                 mode: Mode::Release,
                 problem: None,
-                origin_latest: None,
                 update_available,
                 status: if update_available {
                     CheckStatus::UpdateAvailable

@@ -971,7 +971,6 @@ pub enum CheckStatus {
     NoReleases,
     OriginUnreachable,
     Pinned,
-    UpstreamNotInCatalog,
 }
 impl From<pm::check::CheckStatus> for CheckStatus {
     fn from(s: pm::check::CheckStatus) -> Self {
@@ -990,7 +989,6 @@ impl From<pm::check::CheckStatus> for CheckStatus {
             S::NoReleases => CheckStatus::NoReleases,
             S::OriginUnreachable => CheckStatus::OriginUnreachable,
             S::Pinned => CheckStatus::Pinned,
-            S::UpstreamNotInCatalog => CheckStatus::UpstreamNotInCatalog,
         }
     }
 }
@@ -1027,8 +1025,6 @@ pub struct CheckRow {
     pub mode: Mode,
     /// Why the origin could not be read (`OriginUnreachable`).
     pub problem: Option<String>,
-    /// The origin's newer release the catalog lacks (`UpstreamNotInCatalog`).
-    pub origin_latest: Option<String>,
     /// For a fork: where its original stands in the catalog or at its origin.
     pub upstream: Option<Upstream>,
     /// The available update is a major one (`check` shows `LATEST (major)`).
@@ -1062,7 +1058,6 @@ impl From<pm::check::CheckRow> for CheckRow {
             source: r.source.into(),
             mode: r.mode.into(),
             problem: r.problem,
-            origin_latest: r.origin_latest,
             major: r.major,
             prerelease: r.prerelease,
             upstream: r.upstream.map(|u| Upstream {
@@ -2645,7 +2640,6 @@ mod tests {
                 source: pm::check::CheckSource::Origin,
                 mode: pm::Mode::Pinned("v1.0.0".into()),
                 problem: Some("unreachable".into()),
-                origin_latest: Some("1.2.0".into()),
                 major: true,
                 prerelease: Some("2.1.0-rc.1".into()),
                 upstream: Some(pm::check::Upstream {
@@ -2671,7 +2665,6 @@ mod tests {
         });
         assert!(check.catalog_verified);
         let row = &check.rows[0];
-        assert_eq!(row.origin_latest.as_deref(), Some("1.2.0"));
         assert!(row.major);
         assert_eq!(row.prerelease.as_deref(), Some("2.1.0-rc.1"));
         assert_eq!(
@@ -3248,7 +3241,6 @@ mod tests {
             (S::NoReleases, "NoReleases"),
             (S::OriginUnreachable, "OriginUnreachable"),
             (S::Pinned, "Pinned"),
-            (S::UpstreamNotInCatalog, "UpstreamNotInCatalog"),
         ];
         for (status, name) in statuses {
             let row = CheckRow::from(pm::check::CheckRow {
@@ -3261,18 +3253,12 @@ mod tests {
                 source: pm::check::CheckSource::Catalog,
                 mode: pm::Mode::Release,
                 problem: None,
-                origin_latest: (status == S::UpstreamNotInCatalog).then(|| "1.2.0".into()),
                 upstream: None,
                 major: false,
                 prerelease: None,
             });
             assert_eq!(format!("{:?}", row.status), name);
-            if status == S::UpstreamNotInCatalog {
-                assert_eq!(row.status_message, "upstream 1.2.0 not in catalog");
-                assert_eq!(row.origin_latest.as_deref(), Some("1.2.0"));
-            } else {
-                assert_eq!(row.status_message, status.message());
-            }
+            assert_eq!(row.status_message, status.message());
             assert_eq!(row.update_available, status == S::UpdateAvailable);
             assert_eq!(
                 (row.installed.as_str(), row.latest.as_deref(), row.enabled),

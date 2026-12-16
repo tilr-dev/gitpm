@@ -37,10 +37,6 @@ pub enum CheckStatus {
     OriginUnreachable,
     /// Pinned to a tag or commit ([`CheckRow::mode`]): not compared, nothing queried.
     Pinned,
-    /// Catalog row of a package protected by a verified catalog: the origin has a newer
-    /// release ([`CheckRow::origin_latest`]) than every version the catalog lists; no
-    /// update is offered.
-    UpstreamNotInCatalog,
 }
 impl CheckStatus {
     /// Human-readable status.
@@ -59,7 +55,6 @@ impl CheckStatus {
             CheckStatus::NoReleases => "no releases on origin",
             CheckStatus::OriginUnreachable => "origin unreachable",
             CheckStatus::Pinned => "pinned",
-            CheckStatus::UpstreamNotInCatalog => "upstream not in catalog",
         }
     }
 }
@@ -101,10 +96,6 @@ pub struct CheckRow {
     /// classified hint, never git's raw stderr.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
-    /// The newest release on the origin when the catalog lacks it
-    /// ([`CheckStatus::UpstreamNotInCatalog`]).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub origin_latest: Option<String>,
     /// For a fork: the original's latest release against the fork base.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub upstream: Option<Upstream>,
@@ -118,15 +109,9 @@ pub struct CheckRow {
 }
 
 impl CheckRow {
-    /// Human-readable status of the row: [`CheckStatus::message`], with the origin's
-    /// version for [`CheckStatus::UpstreamNotInCatalog`] (`upstream V not in catalog`).
+    /// Human-readable status of the row.
     pub fn message(&self) -> String {
-        match (&self.status, &self.origin_latest) {
-            (CheckStatus::UpstreamNotInCatalog, Some(version)) => {
-                format!("upstream {version} not in catalog")
-            }
-            (status, _) => status.message().to_owned(),
-        }
+        self.status.message().to_owned()
     }
 }
 
@@ -328,7 +313,6 @@ fn new_row(id: &str, installed: &Installed, source: CheckSource) -> CheckRow {
         source,
         mode: installed.mode.clone(),
         problem: None,
-        origin_latest: None,
         upstream: None,
         major: false,
         prerelease: None,
