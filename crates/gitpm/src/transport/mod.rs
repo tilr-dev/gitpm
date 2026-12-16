@@ -1,7 +1,7 @@
 //! Replaceable, bounded Git and HTTP transport.
 mod system;
 use crate::error::Result;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 pub(crate) use system::{LsRemote, RemoteRefs};
 
 /// Fetch operations without command-line flags.
@@ -73,16 +73,15 @@ pub(crate) trait Transport {
     fn object_type(&self, repo: &Path, object: &str, custom_ssh: bool) -> Result<String>;
     /// Return an error when an object expression cannot be resolved.
     fn require_object(&self, repo: &Path, object: &str, custom_ssh: bool) -> Result<()>;
-    /// Read blob bytes without text decoding or trimming.
-    fn read_blob(&self, repo: &Path, object: &str, custom_ssh: bool) -> Result<Vec<u8>>;
-    /// Read recursive NUL-terminated tree records, optionally including trees.
-    fn list_tree(
+    /// Export blob bytes without text decoding or trimming.
+    fn export_blobs(
         &self,
         repo: &Path,
-        tree: &str,
-        include_trees: bool,
+        blobs: Vec<(String, PathBuf)>,
         custom_ssh: bool,
-    ) -> Result<Vec<u8>>;
+    ) -> Result<()>;
+    /// Read recursive NUL-terminated tree records, including trees.
+    fn list_tree(&self, repo: &Path, tree: &str, custom_ssh: bool) -> Result<Vec<u8>>;
     /// Resolve a revision, optionally suppressing Git's missing-object diagnostic.
     fn verify_revision(
         &self,
@@ -322,22 +321,16 @@ impl Transport for SystemTransport {
     fn require_object(&self, repo: &Path, object: &str, custom_ssh: bool) -> Result<()> {
         system::git(repo, &["cat-file", "-e", object], custom_ssh).map(|_| ())
     }
-    fn read_blob(&self, repo: &Path, object: &str, custom_ssh: bool) -> Result<Vec<u8>> {
-        system::git_raw(repo, &["cat-file", "blob", object], custom_ssh)
-    }
-    fn list_tree(
+    fn export_blobs(
         &self,
         repo: &Path,
-        tree: &str,
-        include_trees: bool,
+        blobs: Vec<(String, PathBuf)>,
         custom_ssh: bool,
-    ) -> Result<Vec<u8>> {
-        let mut args = vec!["ls-tree", "-r"];
-        if include_trees {
-            args.push("-t");
-        }
-        args.extend(["-z", tree]);
-        system::git_raw(repo, &args, custom_ssh)
+    ) -> Result<()> {
+        system::export_blobs(repo, blobs, custom_ssh)
+    }
+    fn list_tree(&self, repo: &Path, tree: &str, custom_ssh: bool) -> Result<Vec<u8>> {
+        system::git_raw(repo, &["ls-tree", "-r", "-t", "-z", tree], custom_ssh)
     }
     fn verify_revision(
         &self,
@@ -850,16 +843,15 @@ pub(crate) fn object_type(repo: &Path, object: &str, custom_ssh: bool) -> Result
 pub(crate) fn require_object(repo: &Path, object: &str, custom_ssh: bool) -> Result<()> {
     backend().require_object(repo, object, custom_ssh)
 }
-pub(crate) fn read_blob(repo: &Path, object: &str, custom_ssh: bool) -> Result<Vec<u8>> {
-    backend().read_blob(repo, object, custom_ssh)
-}
-pub(crate) fn list_tree(
+pub(crate) fn export_blobs(
     repo: &Path,
-    tree: &str,
-    include_trees: bool,
+    blobs: Vec<(String, PathBuf)>,
     custom_ssh: bool,
-) -> Result<Vec<u8>> {
-    backend().list_tree(repo, tree, include_trees, custom_ssh)
+) -> Result<()> {
+    backend().export_blobs(repo, blobs, custom_ssh)
+}
+pub(crate) fn list_tree(repo: &Path, tree: &str, custom_ssh: bool) -> Result<Vec<u8>> {
+    backend().list_tree(repo, tree, custom_ssh)
 }
 pub(crate) fn verify_revision(
     repo: &Path,
