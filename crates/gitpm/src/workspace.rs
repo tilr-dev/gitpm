@@ -466,7 +466,7 @@ pub struct DistSync {
     /// Active packages whose missing `dist/<id>` is not deployed, with the reason (clone
     /// or installed commit missing, or another error in `sync_dist`).
     pub skipped: Vec<SkippedDist>,
-    /// Actionable warnings from committed dist exports.
+    /// Warnings from the final export of each deployed package, in deployed ID order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
 }
@@ -930,12 +930,12 @@ impl Manager {
         }
 
         settle_dist(&mut txn, &before, &state, self.options.custom_ssh)?;
-        let mut report = DistSync {
-            warnings: txn.warnings.clone(),
-            ..Default::default()
-        };
+        let mut report = DistSync::default();
         for id in txn.staged_dists() {
             if txn.deploys_dist(&id) {
+                if let Some(warnings) = txn.warnings.remove(&id) {
+                    report.warnings.extend(warnings);
+                }
                 report.deployed.push(id);
             } else if fs::symlink_metadata(self.root.join("dist").join(&id)).is_ok() {
                 report.removed.push(id);
@@ -6961,8 +6961,7 @@ mod tests {
         ws.refuses("unsupported", || m.install(bad.source()));
     }
 
-    #[test]
-    fn a_submodule_in_dist_deploys_an_empty_folder() {
+    fn install_with_dist_submodule() -> (Ws, Manager, InstallResult) {
         let (ws, m) = Ws::installed("ab93b236-d66d-5fc1-9cbc-3eaa4cf4ddcc");
         let bad = ws.other_author("bad", "86ca4dbd-0966-543b-a2cf-a2d5ea1d22f6");
         let sha = transport::object_id(&bad.path, "HEAD", false).unwrap();
@@ -6978,6 +6977,45 @@ mod tests {
         fixture_git(&bad.path, &["commit", "-q", "-m", "submodule in dist"]);
         fixture_git(&bad.path, &["tag", "-f", "v0.1.0"]);
         let result = m.install(bad.source()).unwrap();
+        (ws, m, result)
+    }
+
+    #[test]
+    fn submodule_warnings_only_include_the_last_deployment() {
+        let (_ws, m, result) = install_with_dist_submodule();
+        let id = result.id.as_str();
+        let (_, report) = m
+            .transaction(|txn, state| {
+                let package = &state.packages[id];
+                deploy_committed(txn, id, package, false)?;
+                deploy_committed(txn, id, package, false)
+            })
+            .unwrap();
+        assert_eq!(report.deployed, [id]);
+        assert_eq!(report.warnings.len(), 1);
+        assert_eq!(report.warnings, result.dist.warnings);
+    }
+
+    #[test]
+    fn submodule_warnings_exclude_deployments_removed_during_settlement() {
+        let (ws, m, result) = install_with_dist_submodule();
+        let id = result.id.as_str();
+        let (_, report) = m
+            .transaction(|txn, state| {
+                let package = state.packages.get_mut(id).unwrap();
+                deploy_committed(txn, id, package, false)?;
+                package.enabled = false;
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(report.removed, [id]);
+        assert!(!ws.root.join("dist").join(id).exists());
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    }
+
+    #[test]
+    fn a_submodule_in_dist_deploys_an_empty_folder() {
+        let (ws, m, result) = install_with_dist_submodule();
         let vendor = ws
             .root
             .join("dist/86ca4dbd-0966-543b-a2cf-a2d5ea1d22f6/vendor");

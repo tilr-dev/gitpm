@@ -142,7 +142,7 @@ pub(crate) struct Txn {
     dir: PathBuf,
     journal: Journal,
     committed: bool,
-    pub(crate) warnings: Vec<String>,
+    pub(crate) warnings: BTreeMap<String, Vec<String>>,
 }
 
 fn remove(path: &Path) -> Result<()> {
@@ -276,7 +276,7 @@ impl Txn {
             dir,
             journal: Journal::default(),
             committed: false,
-            warnings: Vec::new(),
+            warnings: BTreeMap::new(),
         })
     }
     /// The live workspace root (read-only during the transaction).
@@ -420,9 +420,10 @@ impl Txn {
             None => self.root.join(repo_relative),
         };
         let staged = self.stage_dist(id)?;
-        self.warnings.extend(crate::workspace::export_dist(
-            &repo, commit, package, &staged, custom_ssh,
-        )?);
+        let warnings = crate::workspace::export_dist(&repo, commit, package, &staged, custom_ssh)?;
+        if !warnings.is_empty() {
+            self.warnings.insert(id.to_owned(), warnings);
+        }
         Ok(staged)
     }
     /// Stage a leaf symlink. Journal and cleanup own the entry, never its target.
@@ -457,6 +458,8 @@ impl Txn {
         let staged = self.staged(&relative);
         remove(&staged)?;
         fs::create_dir_all(&staged)?;
+        // A build or live link can also replace a staged Git export.
+        self.warnings.remove(id);
         self.journal.paths.insert(relative, Change::Replace);
         Ok(staged)
     }
