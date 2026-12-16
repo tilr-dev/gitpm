@@ -48,7 +48,8 @@ pub use workspace::{
     DistSync, ForgetResult, ForkedPackage, HeldBack, HeldBackReason, IncompatibleConsumer,
     InstallResult, InstallTarget, InstalledDependency, LinkResult, Manager, Options, PackageFork,
     ReplacementCheck, ReplacementIssue, ReplacementPlan, ReplacementResolution, RevisionChange,
-    SkippedDist, Target, Unchanged, UnchangedReason, UninstallPlan, UpdateAllPlan, UpdateOptions,
+    SkippedDist, SkippedDistKind, Target, Unchanged, UnchangedReason, UninstallPlan, UpdateAllPlan,
+    UpdateOptions,
 };
 
 mod artifact;
