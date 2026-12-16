@@ -4121,24 +4121,24 @@ mod tests {
                 "transaction directory left behind"
             );
         }
-        /// Run a succeeding operation and prove it left installed state byte-identical.
+        /// Run a succeeding operation and prove it left the workspace byte-identical.
         fn refuses_nothing<T: Debug>(&self, op: impl FnOnce() -> Result<T>) -> T {
-            let before = crate::test_support::tree_hash_except(&self.root, &["manifest-cache"]);
+            let before = tree_hash(&self.root);
             let value = op().expect("operation must succeed");
             assert_eq!(
-                crate::test_support::tree_hash_except(&self.root, &["manifest-cache"]),
+                tree_hash(&self.root),
                 before,
                 "workspace changed: {value:?}"
             );
             value
         }
-        /// Run a failing operation and prove installed state is byte-identical afterwards.
+        /// Run a failing operation and prove the workspace is byte-identical afterwards.
         fn refuses<T: Debug>(&self, kind: &str, op: impl FnOnce() -> Result<T>) -> Error {
-            let before = crate::test_support::tree_hash_except(&self.root, &["manifest-cache"]);
+            let before = tree_hash(&self.root);
             let error = op().expect_err("operation must fail");
             assert_eq!(error.kind(), kind, "{error}");
             assert_eq!(
-                crate::test_support::tree_hash_except(&self.root, &["manifest-cache"]),
+                tree_hash(&self.root),
                 before,
                 "workspace changed by failed op: {error}"
             );

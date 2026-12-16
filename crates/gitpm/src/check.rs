@@ -475,7 +475,7 @@ impl Origins {
             })
             .collect();
         candidates.sort_by(|a, b| b.0.cmp(&a.0));
-        let cache = self.root.as_deref().map(|root| Cache { root, source });
+        let cache = self.root.as_deref().map(|root| Cache::direct(root, source));
         let mut versions = Vec::new();
         for (_, tag, commit) in candidates {
             if let Some(packages) = cache.and_then(|c| c.read(&commit)) {

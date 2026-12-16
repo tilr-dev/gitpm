@@ -2,17 +2,40 @@
 use crate::{atomic_write, catalog::hex, error::Result, lock, packages::Package, txn};
 use sha2::{Digest, Sha256};
 use std::{
+    cell::RefCell,
+    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
 };
+
+/// Failed operations, repeat installs and previews must leave no changes.
+#[derive(Default)]
+pub(crate) struct Pending(RefCell<BTreeMap<(String, String), Vec<Package>>>);
+
+impl Pending {
+    pub fn publish(&mut self, root: &Path) {
+        for ((source, commit), packages) in std::mem::take(self.0.get_mut()) {
+            let _ = Cache::direct(root, &source).store(&commit, &packages);
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct Cache<'a> {
     pub root: &'a Path,
     pub source: &'a str,
+    pub pending: Option<&'a Pending>,
 }
 
-impl Cache<'_> {
+impl<'a> Cache<'a> {
+    pub fn direct(root: &'a Path, source: &'a str) -> Self {
+        Self {
+            root,
+            source,
+            pending: None,
+        }
+    }
+
     fn path(&self, commit: &str) -> Option<PathBuf> {
         if !matches!(commit.len(), 40 | 64) || !commit.bytes().all(|c| c.is_ascii_hexdigit()) {
             return None;
@@ -34,6 +57,14 @@ impl Cache<'_> {
     }
 
     pub fn read(&self, commit: &str) -> Option<Vec<Package>> {
+        if let Some(pending) = self.pending
+            && let Some(packages) = pending
+                .0
+                .borrow()
+                .get(&(self.source.to_owned(), commit.to_owned()))
+        {
+            return Some(packages.clone());
+        }
         let path = self.path(commit)?;
         if !fs::symlink_metadata(&path).ok()?.is_file() {
             return None;
@@ -55,6 +86,13 @@ impl Cache<'_> {
     }
 
     pub fn store(&self, commit: &str, packages: &[Package]) -> Result<()> {
+        if let Some(pending) = self.pending {
+            pending.0.borrow_mut().insert(
+                (self.source.to_owned(), commit.to_owned()),
+                packages.to_vec(),
+            );
+            return Ok(());
+        }
         let Some(path) = self.path(commit) else {
             return Ok(());
         };
@@ -87,10 +125,7 @@ mod tests {
     #[test]
     fn damaged_or_misplaced_entries_are_misses_and_next_write_cleans_staging() {
         let dir = TempDir::new("cached-layout");
-        let cache = Cache {
-            root: dir.path(),
-            source: "https://example.org/repo",
-        };
+        let cache = Cache::direct(dir.path(), "https://example.org/repo");
         let commit = "a".repeat(40);
         let other = "b".repeat(40);
         let packages = [Package {

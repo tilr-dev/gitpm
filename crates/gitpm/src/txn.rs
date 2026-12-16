@@ -142,6 +142,7 @@ pub(crate) struct Txn {
     dir: PathBuf,
     journal: Journal,
     committed: bool,
+    manifests: crate::manifest_cache::Pending,
     pub(crate) warnings: Vec<String>,
 }
 
@@ -276,6 +277,7 @@ impl Txn {
             dir,
             journal: Journal::default(),
             committed: false,
+            manifests: Default::default(),
             warnings: Vec::new(),
         })
     }
@@ -287,6 +289,7 @@ impl Txn {
         crate::manifest_cache::Cache {
             root: self.root(),
             source,
+            pending: Some(&self.manifests),
         }
     }
 
@@ -538,7 +541,9 @@ impl Txn {
         #[cfg(test)]
         record(DurabilityEvent::Rename(temporary, self.dir.join(JOURNAL)));
         sync_journal_parents(&self.root, &self.dir)?;
-        apply(&self.root, &self.dir)
+        apply(&self.root, &self.dir)?;
+        self.manifests.publish(&self.root);
+        Ok(())
     }
 }
 impl Drop for Txn {
