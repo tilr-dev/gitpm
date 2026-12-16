@@ -120,6 +120,7 @@ Every mutating command (install, `install-catalog`, `download`, `download-catalo
 - **THEN** the disabled package's `dist/` is removed in the same transaction
 
 ### Requirement: Unknown paths are left alone
+**ID**: dist-unknown-paths-are-left-alone
 Folders under `dist/` that belong to no known package SHALL be left untouched and reported (the CLI warns on stderr). A foreign symlink or file at `dist/<uuid>` SHALL be reported the same way (in `unmanaged`) and nothing SHALL be written through it; an active package at such a path SHALL be listed in `skipped` with the reason. A recorded linked deployment's managed leaf symlink follows the linked deployment rules. Verified by `a_uuid_path_that_is_not_a_folder_blocks_nothing_else`.
 
 #### Scenario: Namespace path that is a file
@@ -136,6 +137,7 @@ Folders under `dist/` that belong to no known package SHALL be left untouched an
 - **THEN** a mutating command leaves it and the CLI prints `Warning: dist/custom belongs to no known package or is not a folder; left as it is`
 
 ### Requirement: Undeployable packages do not block others
+**ID**: dist-undeployable-packages-do-not-block-others
 An active package whose clone or installed commit is missing SHALL be skipped by reconciliation so it does not block an unrelated command; the CLI SHALL warn `Warning: ID: dist not deployed (REASON)`. Any other deploy error SHALL fail the command. Verified by `a_missing_clone_is_reported_and_blocks_only_its_own_dist` and `skipped_dists_say_structurally_whether_the_clone_is_missing`.
 
 #### Scenario: Clone deleted by hand

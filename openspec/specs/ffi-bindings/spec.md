@@ -84,6 +84,7 @@ Library errors SHALL map to the `PmError` enum, one case per kind, each with the
 - **THEN** the error keeps its original message and its optional `id` is absent
 
 ### Requirement: Records mirror library results
+**ID**: ffi-bindings-records-mirror-library-results
 FFI records SHALL convert library results field by field, dropping none: `InstalledPackage` (`active`, `clone`, `path`, metadata), `InstallResult` (`alreadyInstalled`, `available`, `skipped`, `warnings`), `RevisionChange` (`warnings`, `skipped`), every dist report, `CatalogRelease`, `PackageSummary`, `DistSync` (`SkippedDist.kind`), `UpdateAllPlan` (`unchanged`, `skipped`), `ReplacementPlan` (`installedVersion`), `ForgetResult`, `UninstallPlan` (`dependencyConflict`) and fork results.
 
 #### Scenario: Warnings reach the host
