@@ -2,8 +2,8 @@
 //! prompts and command hints per error kind. Business logic lives in the gitpm library.
 use anyhow::{Result, bail, ensure};
 use gitpm::{
-    DistSync, Error as PmError, ListOptions, Manager, Options, ReplacementPlan, auth, catalog,
-    check, scaffold,
+    DistSync, Error as PmError, ListOptions, Manager, Options, ReplacementPlan, SkippedDistKind,
+    auth, catalog, check, scaffold,
 };
 use gitpm_cli::{catalog as catalog_text, check as check_text};
 use std::io::{self, IsTerminal, Write};
@@ -101,17 +101,15 @@ fn hint(invocation: &Invocation, error: &PmError) -> Option<String> {
         }
         PmError::NotDeployed { sync, .. } => {
             let skipped = sync.skipped.first()?;
-            if skipped.clone_missing {
-                let id = &skipped.id;
-                format!(
+            let id = &skipped.id;
+            match skipped.kind {
+                SkippedDistKind::CloneMissing => format!(
                     "`gitpm uninstall {id}` or `gitpm forget {id}` drops a package whose clone is gone; install it again to deploy it"
-                )
-            } else {
-                let path = format!("dist/{}", skipped.id);
-                if skipped.reason != format!("{path} is not a folder") {
-                    return None;
+                ),
+                SkippedDistKind::BlockedNamespace => {
+                    format!("remove or rename `dist/{id}` and run `gitpm sync-dist` again")
                 }
-                format!("remove or rename `{path}` and run `gitpm sync-dist` again")
+                SkippedDistKind::CommitMissing | SkippedDistKind::Other => return None,
             }
         }
         _ => return None,
@@ -369,7 +367,7 @@ fn warn_dist(sync: &DistSync) {
         eprintln!("Warning: {path} belongs to no known package or is not a folder; left as it is");
     }
     for skipped in &sync.skipped {
-        if skipped.clone_missing {
+        if skipped.kind == SkippedDistKind::CloneMissing {
             eprintln!(
                 "Warning: {}: dist not deployed ({}); uninstall or forget {} to drop its record",
                 skipped.id, skipped.reason, skipped.id
@@ -1506,6 +1504,26 @@ fn run(invocation: &mut Invocation) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blocked_namespace_hint_survives_rewording() {
+        let error = PmError::NotDeployed {
+            message: String::new(),
+            sync: Box::new(DistSync {
+                skipped: vec![gitpm::SkippedDist {
+                    id: "demo".into(),
+                    kind: SkippedDistKind::BlockedNamespace,
+                    reason: "deployment path occupied".into(),
+                    link: None,
+                }],
+                ..Default::default()
+            }),
+        };
+        assert_eq!(
+            hint(&Invocation::default(), &error).as_deref(),
+            Some("remove or rename `dist/demo` and run `gitpm sync-dist` again")
+        );
+    }
 
     #[test]
     fn every_command_has_a_usage_block() {
