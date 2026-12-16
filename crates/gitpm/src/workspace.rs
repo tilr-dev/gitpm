@@ -664,12 +664,13 @@ pub(crate) fn export_dist(
 }
 /// Locate an updated package, retaining the requested and upstream identities.
 fn updated_package(
+    cache: crate::manifest_cache::Cache<'_>,
     repo: &Path,
     commit: &str,
     id: &str,
     custom_ssh: bool,
 ) -> Result<packages::Package> {
-    packages::find_at_with_ssh(repo, commit, Some(id), custom_ssh).map_err(|error| {
+    packages::find_and_record(repo, commit, Some(id), custom_ssh, Some(cache)).map_err(|error| {
         let error = match error {
             Error::InvalidArgument(message) => {
                 let message = match packages::find_at_with_ssh(repo, commit, None, custom_ssh) {
@@ -978,13 +979,14 @@ impl Manager {
 
     /// Compare installed versions with the configured catalog, or with each package's
     /// origin when there is none or it does not list the package
-    /// ([`check::check`]). Read-only.
+    /// ([`check::check`]). May cache release manifests.
     pub fn check(&self) -> Result<Vec<CheckRow>> {
         let state = self.state()?;
         if state.packages.is_empty() {
             return Ok(Vec::new());
         }
         check::check_state(
+            &self.root,
             &state,
             self.options.catalog.as_deref(),
             self.options.custom_ssh,
@@ -1631,8 +1633,13 @@ impl Manager {
                                     },
                                 );
                             } else {
-                                let found =
-                                    updated_package(&repo, &head, id, self.options.custom_ssh)?;
+                                let found = updated_package(
+                                    txn.manifest_cache(&installed.source),
+                                    &repo,
+                                    &head,
+                                    id,
+                                    self.options.custom_ssh,
+                                )?;
                                 let version = deps::version(&found.manifest.version)?;
                                 let dropped = no_longer_replaces(state, id, &found.manifest);
                                 if let Some(original) = dropped.clone()
@@ -1676,6 +1683,7 @@ impl Manager {
                 if let Some(location) = &installed.catalog {
                     // An unusable catalog keeps only this package where it is.
                     let (releases, upstream) = match catalog_candidates(
+                        txn.manifest_cache(&installed.source),
                         &repo,
                         id,
                         installed,
@@ -1723,12 +1731,15 @@ impl Manager {
                     continue;
                 }
                 // Every tag of the package may be gone (all retracted).
-                let found =
-                    match releases::discover_all_with_ssh(&repo, Some(id), self.options.custom_ssh)
-                    {
-                        Err(Error::NoReleases(_)) => releases::Discovery::default(),
-                        other => other?,
-                    };
+                let found = match releases::discover_cached(
+                    &repo,
+                    Some(id),
+                    self.options.custom_ssh,
+                    Some(txn.manifest_cache(&installed.source)),
+                ) {
+                    Err(Error::NoReleases(_)) => releases::Discovery::default(),
+                    other => other?,
+                };
                 if let Some(warning) = release_tag_warning(
                     &repo,
                     id,
@@ -1870,8 +1881,13 @@ impl Manager {
                 let protected = installed.catalog.is_some();
                 if protected {
                     ensure_release_commit(&repo, release, self.options.custom_ssh)?;
-                    let found =
-                        updated_package(&repo, &release.commit, id, self.options.custom_ssh)?;
+                    let found = updated_package(
+                        txn.manifest_cache(&installed.source),
+                        &repo,
+                        &release.commit,
+                        id,
+                        self.options.custom_ssh,
+                    )?;
                     ensure!(
                         found.subdir() == release.path.as_deref(),
                         Catalog,
@@ -2218,8 +2234,14 @@ impl Manager {
                 let (next_commit, mode) = match (&target, &p.mode) {
                     _ if protected.is_some() => {
                         let location = protected.as_deref().unwrap();
-                        let (releases, upstream) =
-                            catalog_candidates(&repo, id, &p, location, ssh)?;
+                        let (releases, upstream) = catalog_candidates(
+                            txn.manifest_cache(&p.source),
+                            &repo,
+                            id,
+                            &p,
+                            location,
+                            ssh,
+                        )?;
                         let Some(release) = releases.into_iter().last() else {
                             return Ok(unchanged(
                                 upstream.map(|version| UnchangedReason::NotInCatalog { version }),
@@ -2249,8 +2271,12 @@ impl Manager {
                     _ => {
                         // Following releases (no explicit target) compares versions only.
                         let following = target == Target::Recorded;
-                        let mut found = match releases::discover_all_with_ssh(&repo, Some(id), ssh)
-                        {
+                        let mut found = match releases::discover_cached(
+                            &repo,
+                            Some(id),
+                            ssh,
+                            Some(txn.manifest_cache(&p.source)),
+                        ) {
                             // Every release tag was deleted on the origin: the installed one
                             // was retracted, the package stays.
                             Err(Error::NoReleases(_)) if following => {
@@ -2333,9 +2359,10 @@ impl Manager {
                     )?;
                 }
                 // The package can move to another folder (or into a multi-package layout).
-                let path = updated_package(&repo, &next_commit, id, ssh)?
-                    .subdir()
-                    .map(str::to_owned);
+                let path =
+                    updated_package(txn.manifest_cache(&p.source), &repo, &next_commit, id, ssh)?
+                        .subdir()
+                        .map(str::to_owned);
                 if let Some(release) = &expected {
                     ensure!(
                         path == release.path,
@@ -3327,8 +3354,12 @@ fn clone_revision(txn: &Txn, fetch: &Fetch, name: &str, custom_ssh: bool) -> Res
         FetchTarget::Ref(reference) => resolve_upstream_ref(&repo, reference, custom_ssh)?,
         FetchTarget::Dev => resolve_upstream_ref(&repo, "HEAD", custom_ssh)?,
         FetchTarget::Latest => {
-            let mut found = match releases::discover_all_with_ssh(&repo, fetch.package, custom_ssh)
-            {
+            let mut found = match releases::discover_cached(
+                &repo,
+                fetch.package,
+                custom_ssh,
+                Some(txn.manifest_cache(fetch.source)),
+            ) {
                 // An ID the repository does not have: say which packages it has.
                 Err(Error::NoReleases(message)) => {
                     if let Some(id) = fetch.package {
@@ -3370,7 +3401,13 @@ fn clone_revision(txn: &Txn, fetch: &Fetch, name: &str, custom_ssh: bool) -> Res
         }
     };
     let package = fetch.package;
-    let found = packages::find_at_with_ssh(&repo, &commit, package, custom_ssh)?;
+    let found = packages::find_and_record(
+        &repo,
+        &commit,
+        package,
+        custom_ssh,
+        Some(txn.manifest_cache(fetch.source)),
+    )?;
     if fetch.expected.is_some() {
         ensure!(
             found.subdir() == fetch.path,
@@ -3523,6 +3560,7 @@ fn protecting_catalog_at(location: &str, state: &State) -> Result<Option<String>
 /// Refused with `catalog` when the catalog is no longer verified or lists the package
 /// from another source.
 fn catalog_candidates(
+    cache: crate::manifest_cache::Cache<'_>,
     repo: &Path,
     id: &str,
     installed: &Installed,
@@ -3567,7 +3605,7 @@ fn catalog_candidates(
         releases.push(release);
     }
     // Tag names only: the origin's newer release is reported, never installed.
-    let upstream = match releases::discover_all_with_ssh(repo, Some(id), custom_ssh) {
+    let upstream = match releases::discover_cached(repo, Some(id), custom_ssh, Some(cache)) {
         Ok(found) => found
             .tags
             .iter()
