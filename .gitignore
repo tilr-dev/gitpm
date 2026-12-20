@@ -1,6 +1,6 @@
 /target
 /openspec/coverage/
 
-# Python bytecode from running the scripts/ checks (scripts/test_spec_change.py)
+# Python bytecode from running the scripts/ checks
 __pycache__/
 *.py[cod]

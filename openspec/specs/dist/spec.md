@@ -65,7 +65,7 @@ Verified by `workspace::a_revision_without_dist_is_never_deployed_empty` and `pa
 - **THEN** installation deploys the verified build without accessing that commit
 
 ### Requirement: Replace removes the original's dist
-**ID**: dist-replace-removes-the-original-s-dist
+**ID**: dist-replace-removes-the-originals-dist
 `replace ORIGINAL --with FORK` SHALL remove `dist/ORIGINAL/` and SHALL NOT copy anything of FORK into it; `dist/FORK/` stays. Its preconditions (FORK installed, enabled and declaring `replaces`) are specified in fork-replacement ("Replacement is explicit and global"). Verified by `replace_removes_the_original_dist_and_back_restores_it_from_the_clone`.
 
 #### Scenario: Replace
@@ -139,7 +139,7 @@ Folders under `dist/` that belong to no known package SHALL be left untouched an
 #### Scenario: sync-dist with a blocked namespace
 - **WHEN** `dist/d135a7cf-1c63-549a-93cb-8f89656b2ced` is a file, `d135a7cf-1c63-549a-93cb-8f89656b2ced` is active and the user runs `sync-dist`
 - **THEN** `d135a7cf-1c63-549a-93cb-8f89656b2ced` is in `skipped` ("dist/d135a7cf-1c63-549a-93cb-8f89656b2ced is not a folder") and `sync-dist` fails with `not_deployed` instead of printing `dist/ already holds exactly the active packages.`
-- **AND** the CLI hint tells the user to remove or rename `dist/d135a7cf-1c63-549a-93cb-8f89656b2ced` and run `gitpm sync-dist` again; advice to uninstall or forget a package whose clone is gone is given only for `clone_missing`
+- **AND** the first skipped item has kind `BlockedNamespace` and the CLI hint tells the user to remove or rename `dist/d135a7cf-1c63-549a-93cb-8f89656b2ced` and run `gitpm sync-dist` again; advice to uninstall or forget a package whose clone is gone is given only for `CloneMissing`
 
 #### Scenario: Unknown folder
 - **WHEN** `dist/custom/` exists and belongs to no package
@@ -154,8 +154,14 @@ An active package whose clone or installed commit is missing SHALL be skipped by
 - **THEN** the enable succeeds and a warning names the package whose dist was not deployed and the way out (install-uninstall, "Removing a package whose clone is gone")
 
 #### Scenario: Advice only for a missing clone
-- **WHEN** a skipped item has `clone_missing` true (REASON `clone missing`), or its installed commit is missing instead (`clone_missing` false)
+- **WHEN** two skipped items have kinds `CloneMissing` and `CommitMissing`, respectively
 - **THEN** the first warning ends `; uninstall or forget ID to drop its record`, the second has no advice
+
+#### Scenario: Typed recovery advice
+- **WHEN** a package is skipped
+- **THEN** `SkippedDist.kind` serializes as `clone_missing`, `commit_missing`, `blocked_namespace` or `other`, replacing the boolean flag
+- **AND** the CLI selects warning advice and the first skipped item's hint by kind independently of the display reason
+- **AND** only `CloneMissing` adds uninstall or forget advice, only `BlockedNamespace` suggests clearing the path, and neither `CommitMissing` nor `Other` (including unavailable linked output and missing cached builds) adds a hint
 
 ### Requirement: Read-only commands never change dist
 **ID**: dist-read-only-commands-never-change-dist

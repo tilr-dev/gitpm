@@ -64,8 +64,12 @@ Single source for option-like input: ID components starting with `-` SHALL be re
 
 #### Scenario: Option-like install ref
 - **WHEN** the user runs `install SOURCE --ref --upload-pack=x`
-- **THEN** the source is cloned first, then the ref is refused with `invalid_argument` before any git command sees it, and the workspace is unchanged
-- **AND** this is covered by `model::resolve_ref_refuses_option_like_refs_and_resolves_commits`
+- **THEN** the library refuses the ref with `invalid_argument` before cloning the source or making any network request, and the workspace is unchanged
+- **AND** this is covered by `install_rejects_option_like_ref_before_clone`
+
+#### Scenario: Unknown install ref
+- **WHEN** the user runs `install SOURCE --ref missing` and the origin has no tag or branch named `missing`
+- **THEN** gitpm clones the source before reporting `invalid_argument` for the unknown ref
 
 #### Scenario: Malicious source name
 - **WHEN** a source or tag value is `--upload-pack=touch /tmp/x`

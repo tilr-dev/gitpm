@@ -22,6 +22,9 @@ impl<'ast> Visit<'ast> for Boundary {
             visit::visit_item_fn(self, item);
         }
     }
+    fn visit_macro(&mut self, item: &'ast syn::Macro) {
+        visit_macro_identifiers(self, item);
+    }
     fn visit_path(&mut self, path: &'ast syn::Path) {
         if path.segments.first().is_some_and(|s| s.ident == "libc") {
             let name = path.segments.last().unwrap().ident.to_string();
@@ -91,6 +94,21 @@ fn boundary_detects_imports_aliases_and_qualified_calls() {
     assert!(violations("#[cfg(test)] mod tests { use std::process::Command; }").is_empty());
 }
 
+#[test]
+fn boundary_detects_process_types_in_macros() {
+    for source in [
+        "fn run() { wrap!(std::process::Command::new(\"git\")); }",
+        "fn run() { outer!({ inner!([std::process::Stdio::null()]); }); }",
+    ] {
+        assert!(!violations(source).is_empty(), "{source}");
+    }
+    assert!(violations(r#"fn run() { wrap!("Command", "Stdio"); }"#).is_empty());
+    assert!(
+        violations("#[cfg(test)] fn fixture() { wrap!(std::process::Command::new(\"git\")); }")
+            .is_empty()
+    );
+}
+
 /// Production callers must express operations through the typed transport API.
 /// Checking identifiers also catches imports renamed locally and inherited calls
 /// through `super::*`.
@@ -127,6 +145,16 @@ impl syn::parse::Parse for MacroIdentifiers {
         Ok(Self(identifiers))
     }
 }
+fn visit_macro_identifiers(visitor: &mut impl for<'ast> Visit<'ast>, item: &syn::Macro) {
+    visitor.visit_path(&item.path);
+    for ident in syn::parse2::<MacroIdentifiers>(item.tokens.clone())
+        .unwrap()
+        .0
+    {
+        visitor.visit_ident(&ident);
+    }
+}
+
 impl<'ast> Visit<'ast> for RawGitBoundary {
     fn visit_item_mod(&mut self, item: &'ast syn::ItemMod) {
         if !test_only(&item.attrs) {
@@ -139,13 +167,7 @@ impl<'ast> Visit<'ast> for RawGitBoundary {
         }
     }
     fn visit_macro(&mut self, item: &'ast syn::Macro) {
-        self.visit_path(&item.path);
-        for ident in syn::parse2::<MacroIdentifiers>(item.tokens.clone())
-            .unwrap()
-            .0
-        {
-            self.visit_ident(&ident);
-        }
+        visit_macro_identifiers(self, item);
     }
     fn visit_ident(&mut self, ident: &'ast syn::Ident) {
         let name = ident.to_string();
