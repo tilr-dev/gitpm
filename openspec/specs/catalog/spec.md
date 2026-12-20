@@ -362,3 +362,11 @@ Verified by `declared_output_folders_install_redeploy_and_verify_catalog` and `i
 #### Scenario: Host changes working directory after opening a manager
 - **WHEN** a host opens a manager with a relative local catalog location and then changes the process working directory
 - **THEN** browsing and installing from the configured catalog still use the catalog resolved at open
+
+### Requirement: Catalog publication reports dist symlink paths
+**ID**: catalog-publication-dist-symlink-paths
+`catalog register` and `catalog update` SHALL reject a release with a symlink in its committed distribution with `unsupported` and report the repository-relative path of the symlink.
+
+#### Scenario: Symlink inside dist
+- **WHEN** a release selected for publication contains a symlink at `dist/link.js`
+- **THEN** publication fails with `unsupported` ("symlinks are not supported: dist/link.js")

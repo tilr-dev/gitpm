@@ -1115,6 +1115,38 @@ fn uuids_reject_scoped_names_and_path_traversal() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn catalog_publication_reports_the_dist_symlink_path() {
+    let f = Fixture::new();
+    std::os::unix::fs::symlink("index.js", f.repo.join("dist/link.js")).unwrap();
+    f.release("1.1.0", "new release");
+    fs::write(f.dir.join("sources.txt"), "./upstream\n").unwrap();
+
+    for args in [
+        &[
+            "catalog",
+            "register",
+            f.repo.to_str().unwrap(),
+            "--ref",
+            "v1.1.0",
+        ][..],
+        &["catalog", "update"][..],
+    ] {
+        let output = f.pm().current_dir(&f.dir).args(args).output().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{args:?}");
+        assert!(
+            stderr.contains("Error kind: unsupported"),
+            "{args:?}: {stderr}"
+        );
+        assert!(
+            stderr.contains("symlinks are not supported: dist/link.js"),
+            "{args:?}: {stderr}"
+        );
+    }
+}
+
 #[test]
 fn local_catalog_register_read_install_and_immutable_versions() {
     let f = Fixture::new();
