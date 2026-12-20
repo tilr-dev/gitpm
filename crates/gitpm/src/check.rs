@@ -1,4 +1,4 @@
-//! Read-only comparison of installed packages with the selected catalog, or, for a
+//! Comparison of installed packages with the selected catalog, or, for a
 //! package the catalog does not list (or without a catalog), with the release tags of
 //! its recorded origin. A pinned package is reported as pinned; a branch-mode package
 //! is compared with the HEAD of its branch on the origin.
@@ -6,6 +6,7 @@ use crate::error::{Error, Result};
 use crate::{
     ForkOf, Installed, Mode, State,
     catalog::{Catalog, version_key},
+    manifest_cache::Cache,
     transport,
 };
 use serde::Serialize;
@@ -70,7 +71,7 @@ impl CheckStatus {
 pub enum CheckSource {
     /// The selected catalog.
     Catalog,
-    /// The release tags of the recorded source (verified in a shallow temporary repository).
+    /// The release tags of the recorded source (verified from cached metadata or a shallow snapshot).
     Origin,
 }
 impl CheckSource {
@@ -231,6 +232,7 @@ pub(crate) fn compare_in_with_ssh(
     custom_ssh: bool,
 ) -> Vec<CheckRow> {
     rows(
+        None,
         state,
         Some((catalog, location)),
         &BTreeMap::new(),
@@ -246,6 +248,7 @@ pub(crate) fn compare_in_with_ssh(
 /// `unverified` are the recorded catalogs whose owner dropped `"verified": true`: their
 /// protected rows get the problem [`CATALOG_NO_LONGER_VERIFIED`].
 fn rows(
+    root: Option<&Path>,
     state: &State,
     catalog: Option<(&Catalog, Option<&str>)>,
     own: &BTreeMap<String, Catalog>,
@@ -253,7 +256,10 @@ fn rows(
     custom_ssh: bool,
     bypass_git_catalogs: bool,
 ) -> Vec<CheckRow> {
-    let mut origins = Origins::default();
+    let mut origins = Origins {
+        root: root.map(Path::to_owned),
+        ..Origins::default()
+    };
     state
         .packages
         .iter()
@@ -391,6 +397,7 @@ fn upstream(
 /// Remote refs and isolated release snapshots, shared by packages from one origin.
 #[derive(Default)]
 struct Origins {
+    root: Option<std::path::PathBuf>,
     refs: BTreeMap<String, std::result::Result<transport::RemoteRefs, String>>,
     snapshots: BTreeMap<String, std::result::Result<OriginSnapshot, String>>,
 }
@@ -398,6 +405,31 @@ struct OriginSnapshot {
     temp: crate::catalog::Scratch,
     fetched: BTreeSet<String>,
 }
+impl OriginSnapshot {
+    fn new(source: &str, custom_ssh: bool) -> Result<Self> {
+        let temp = crate::catalog::Scratch::new("pm-check")?;
+        transport::init_repo(&temp.0, custom_ssh)?;
+        // Also constrain Git's lazy promisor fetches triggered by git show.
+        for (key, value) in [
+            ("remote.origin.url", source),
+            ("remote.origin.promisor", "true"),
+            ("remote.origin.partialclonefilter", "blob:none"),
+            ("protocol.allow", "never"),
+            ("protocol.file.allow", "always"),
+            ("protocol.git.allow", "always"),
+            ("protocol.http.allow", "always"),
+            ("protocol.https.allow", "always"),
+            ("protocol.ssh.allow", "always"),
+        ] {
+            transport::config_set_local(&temp.0, key, value, custom_ssh)?;
+        }
+        Ok(OriginSnapshot {
+            temp,
+            fetched: BTreeSet::new(),
+        })
+    }
+}
+
 impl Origins {
     /// Tags and branches of `source`; `Err` is the classified reason the origin was
     /// unreadable.
@@ -436,71 +468,57 @@ impl Origins {
         let mut candidates: Vec<_> = self
             .refs(source, custom_ssh)?
             .tags
-            .keys()
-            .filter_map(|tag| {
+            .iter()
+            .filter_map(|(tag, commit)| {
                 let version = tag.strip_prefix('v')?;
-                Some((version_key(version).ok()?, tag.clone()))
+                Some((version_key(version).ok()?, tag.clone(), commit.clone()))
             })
             .collect();
         candidates.sort_by(|a, b| b.0.cmp(&a.0));
-        if candidates.is_empty() {
-            return Ok(Vec::new());
-        }
-        let snapshot = self
-            .snapshots
-            .entry(source.to_owned())
-            .or_insert_with(|| {
-                let init = || -> Result<OriginSnapshot> {
-                    let temp = crate::catalog::Scratch::new("pm-check")?;
-                    transport::init_repo(&temp.0, custom_ssh)?;
-                    // Also constrain Git's lazy promisor fetches triggered by git show.
-                    for (key, value) in [
-                        ("remote.origin.url", source),
-                        ("remote.origin.promisor", "true"),
-                        ("remote.origin.partialclonefilter", "blob:none"),
-                        ("protocol.allow", "never"),
-                        ("protocol.file.allow", "always"),
-                        ("protocol.git.allow", "always"),
-                        ("protocol.http.allow", "always"),
-                        ("protocol.https.allow", "always"),
-                        ("protocol.ssh.allow", "always"),
-                    ] {
-                        transport::config_set_local(&temp.0, key, value, custom_ssh)?;
-                    }
-                    Ok(OriginSnapshot {
-                        temp,
-                        fetched: BTreeSet::new(),
-                    })
-                };
-                init().map_err(|e| crate::auth::failure(&e.to_string()).to_owned())
-            })
-            .as_mut()
-            .map_err(|e| e.clone())?;
+        let cache = self.root.as_deref().map(|root| Cache::direct(root, source));
         let mut versions = Vec::new();
-        for (_, tag) in candidates {
-            if !snapshot.fetched.contains(&tag) {
-                transport::fetch(
-                    &snapshot.temp.0,
-                    transport::Fetch::ShallowTag {
-                        remote: "origin",
-                        tag: &tag,
-                    },
-                    custom_ssh,
-                )
-                .map_err(|e| crate::auth::failure(&e.to_string()).to_owned())?;
-                snapshot.fetched.insert(tag.clone());
-            }
-            match crate::releases::discover_names_with_ssh(
-                &snapshot.temp.0,
-                Some(id),
-                &[&tag],
-                custom_ssh,
-            ) {
-                Ok(discovery) => {
-                    versions.extend(discovery.tags.into_iter().map(|tag| tag.manifest.version))
+        for (_, tag, commit) in candidates {
+            if let Some(packages) = cache.and_then(|c| c.read(&commit)) {
+                if let Some(package) = packages.into_iter().find(|p| p.manifest.id == id)
+                    && tag.strip_prefix('v') == Some(package.manifest.version.as_str())
+                {
+                    versions.push(package.manifest.version);
                 }
-                Err(Error::NoReleases(_)) => {}
-                Err(e) => return Err(crate::auth::failure(&e.to_string()).to_owned()),
+            } else {
+                let snapshot = self
+                    .snapshots
+                    .entry(source.to_owned())
+                    .or_insert_with(|| {
+                        OriginSnapshot::new(source, custom_ssh)
+                            .map_err(|e| crate::auth::failure(&e.to_string()).to_owned())
+                    })
+                    .as_mut()
+                    .map_err(|e| e.clone())?;
+                if !snapshot.fetched.contains(&tag) {
+                    transport::fetch(
+                        &snapshot.temp.0,
+                        transport::Fetch::ShallowTag {
+                            remote: "origin",
+                            tag: &tag,
+                        },
+                        custom_ssh,
+                    )
+                    .map_err(|e| crate::auth::failure(&e.to_string()).to_owned())?;
+                    snapshot.fetched.insert(tag.clone());
+                }
+                match crate::releases::discover_names_with_ssh(
+                    &snapshot.temp.0,
+                    Some(id),
+                    &[&tag],
+                    cache,
+                    custom_ssh,
+                ) {
+                    Ok(discovery) => {
+                        versions.extend(discovery.tags.into_iter().map(|tag| tag.manifest.version))
+                    }
+                    Err(Error::NoReleases(_)) => {}
+                    Err(e) => return Err(crate::auth::failure(&e.to_string()).to_owned()),
+                }
             }
             if crate::catalog::newest_eligible(versions.iter().map(String::as_str), Some(installed))
                 .is_some()
@@ -716,7 +734,7 @@ pub struct UnsatisfiedDependency {
 
 /// Read the workspace state without opening it and report every installed package:
 /// from `catalog` when given and it lists the package, otherwise from the release tags
-/// of its recorded origin (release manifests verified in a shallow temporary repository). An empty or
+/// of its recorded origin (release manifests verified from cached metadata or a shallow snapshot). An empty or
 /// missing workspace reads nothing. An unreachable origin only marks its own rows
 /// [`CheckStatus::OriginUnreachable`]; a broken or unreadable catalog fails the check.
 pub fn check(root: &Path, catalog: Option<&str>) -> Result<CheckReport> {
@@ -774,9 +792,17 @@ fn check_policy(
                 }
             }
         }
-        rows(&state, None, &own, &BTreeSet::new(), custom_ssh, true)
+        rows(
+            Some(root),
+            &state,
+            None,
+            &own,
+            &BTreeSet::new(),
+            custom_ssh,
+            true,
+        )
     } else {
-        check_state(&state, catalog, custom_ssh)?
+        check_state(root, &state, catalog, custom_ssh)?
     };
     // Display only: an unreadable top-level `catalog.json` (the rows never need it)
     // reports the catalog as unverified instead of failing the check.
@@ -815,6 +841,7 @@ pub(crate) const NO_CATALOG: &str = "no catalog configured";
 /// is compared with the verified catalog it was installed from (read once per location;
 /// a broken or unreadable one fails the check like a selected catalog).
 pub(crate) fn check_state(
+    root: &Path,
     state: &State,
     location: Option<&str>,
     custom_ssh: bool,
@@ -848,11 +875,20 @@ pub(crate) fn check_state(
                 );
             }
         }
-        return Ok(rows(state, None, &own, &unverified, custom_ssh, false));
+        return Ok(rows(
+            Some(root),
+            state,
+            None,
+            &own,
+            &unverified,
+            custom_ssh,
+            false,
+        ));
     };
     let snapshot = crate::catalog::selected_for_check(location, state)?;
     let canonical = crate::catalog::canonical_location(location).ok();
     Ok(rows(
+        Some(root),
         state,
         Some((&snapshot, canonical.as_deref())),
         &own,
@@ -1272,7 +1308,7 @@ mod tests {
             serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         value["manifest"]["id"] = "c3d20c6a-6408-5e35-8cf1-9e3ebc5725a9".into();
         fs::write(path, serde_json::to_vec(&value).unwrap()).unwrap();
-        let rows = check_state(&state, cat.to_str(), false).unwrap();
+        let rows = check_state(dir.path(), &state, cat.to_str(), false).unwrap();
         assert_eq!(
             rows.iter()
                 .find(|row| row.id == "a9283cd6-70d6-5936-8fd5-cf5a907fed13")
@@ -1297,14 +1333,19 @@ mod tests {
         );
         // Directory indexes are unrelated to installed-package diagnostics.
         fs::write(cat.join("catalog.json"), "{ broken").unwrap();
-        assert_eq!(check_state(&state, cat.to_str(), false).unwrap().len(), 2);
+        assert_eq!(
+            check_state(dir.path(), &state, cat.to_str(), false)
+                .unwrap()
+                .len(),
+            2
+        );
         // Unreadable release data must remain a hard error.
         fs::write(
             cat.join("packages/a9283cd6-70d6-5936-8fd5-cf5a907fed13/versions/1.0.0/release.json"),
             "{ broken",
         )
         .unwrap();
-        assert!(check_state(&state, cat.to_str(), false).is_err());
+        assert!(check_state(dir.path(), &state, cat.to_str(), false).is_err());
     }
 
     #[test]
@@ -1323,6 +1364,36 @@ mod tests {
         let report = check(&dir.join("workspace"), None).unwrap();
         assert_eq!(report.rows[0].latest.as_deref(), Some("0.1.0"));
         assert_eq!(report.rows[0].status, CheckStatus::UpToDate);
+    }
+
+    #[test]
+    fn resolved_commit_works_offline_but_a_fresh_tag_lookup_does_not() {
+        use crate::test_support::{Author, TempDir};
+        let dir = TempDir::new("offline-manifest");
+        let author = Author::new(dir.join("author"), "826a054b-0fad-5e5a-8890-f87c6452943b");
+        let root = dir.join("workspace");
+        crate::Manager::open(&root)
+            .unwrap()
+            .install(author.source())
+            .unwrap();
+        let mut origins = Origins {
+            root: Some(root.clone()),
+            ..Origins::default()
+        };
+        origins.refs(author.source(), false).unwrap();
+        fs::rename(&author.path, dir.join("offline")).unwrap();
+        assert_eq!(
+            origins
+                .latest(author.source(), &author.id, "0.1.0", false)
+                .unwrap()
+                .as_deref(),
+            Some("0.1.0")
+        );
+        assert!(origins.snapshots.is_empty());
+        assert_eq!(
+            check(&root, None).unwrap().rows[0].status,
+            CheckStatus::OriginUnreachable
+        );
     }
 
     #[test]
@@ -1399,9 +1470,9 @@ mod tests {
             .unwrap()
             .catalog = Some("/catalog".into());
         let own = BTreeMap::from([("/catalog".to_owned(), catalog)]);
-        let normal = rows(&state, None, &own, &BTreeSet::new(), false, false);
+        let normal = rows(None, &state, None, &own, &BTreeSet::new(), false, false);
         assert_eq!(normal[0].source, CheckSource::Catalog);
-        let bypass = rows(&state, None, &own, &BTreeSet::new(), false, true);
+        let bypass = rows(None, &state, None, &own, &BTreeSet::new(), false, true);
         assert_eq!(bypass[0].source, CheckSource::Origin);
         assert_eq!(bypass[0].status, CheckStatus::OriginUnreachable);
     }
@@ -1533,6 +1604,7 @@ mod tests {
             .unwrap()
             .source = "ext::sh -c id".into();
         let row = rows(
+            None,
             &state,
             None,
             &BTreeMap::new(),
@@ -1554,6 +1626,7 @@ mod tests {
             .unwrap();
         entry.mode = Mode::Branch("gone".into());
         let row = rows(
+            None,
             &state,
             None,
             &BTreeMap::new(),
@@ -1571,7 +1644,7 @@ mod tests {
 
     #[test]
     fn check_without_catalog_reads_each_origin() {
-        use crate::test_support::{Author, TempDir, tree_hash};
+        use crate::test_support::{Author, TempDir, tree_hash_except};
         use crate::{Manager, Options};
         let dir = TempDir::new("check-origin");
         let root = dir.join("workspace");
@@ -1581,10 +1654,14 @@ mod tests {
         // A newer release appears on the origin after the install.
         greeter.release("0.2.0");
         drop(m);
-        let before = tree_hash(&root);
+        let before = tree_hash_except(&root, &["manifest-cache"]);
         let report = check(&root, None).unwrap();
-        // Nothing fetched or written: the clone's refs and the workspace are unchanged.
-        assert_eq!(tree_hash(&root), before, "check must not fetch or write");
+        // Only cached metadata may change.
+        assert_eq!(
+            tree_hash_except(&root, &["manifest-cache"]),
+            before,
+            "check changed installed state"
+        );
         let row = &report.rows[0];
         assert_eq!(
             (
@@ -1645,6 +1722,7 @@ mod tests {
             ..Default::default()
         };
         let statuses: Vec<_> = rows(
+            None,
             &state,
             None,
             &BTreeMap::new(),
@@ -1786,6 +1864,7 @@ mod tests {
             .insert("ce6c8a3b-b2f8-5391-8ef8-4cbb7873f5d4".into(), me);
         let upstream = |state: &State, catalog: Option<&Catalog>| {
             rows(
+                None,
                 state,
                 catalog.map(|c| (c, None)),
                 &BTreeMap::new(),

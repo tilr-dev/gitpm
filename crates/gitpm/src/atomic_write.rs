@@ -63,3 +63,18 @@ pub(crate) fn write_atomically(temp_prefix: &Path, path: &Path, bytes: &[u8]) ->
     }
     result
 }
+
+/// Under the writer lock every temporary is from a dead writer.
+pub(crate) fn remove_stale_temporaries(dir: &Path) -> Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let name = entry.file_name();
+        if kind.is_dir() {
+            remove_stale_temporaries(&entry.path())?;
+        } else if kind.is_file() && name.to_string_lossy().ends_with(".tmp") {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
+}
