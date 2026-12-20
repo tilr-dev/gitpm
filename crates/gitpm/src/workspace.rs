@@ -1810,6 +1810,7 @@ impl Manager {
         // Links contribute a single fixed snapshot to the joint solve. Discovery
         // is read-only and its outcome cannot change that candidate.
         let mut link_rows: BTreeMap<_, _> = check::check_packages(
+            &self.root,
             state.packages.iter().filter(|(_, p)| p.link().is_some()),
             &self.options,
         )?
@@ -2053,7 +2054,7 @@ impl Manager {
                     .get_key_value(id)
                     .ok_or_else(|| Error::NotInstalled { id: id.into() })?;
                 if p.link().is_some() {
-                    let row = check::check_packages([(key, p)], &self.options)?
+                    let row = check::check_packages(&self.root, [(key, p)], &self.options)?
                         .into_iter()
                         .find(|r| r.id == id)
                         .ok_or_else(|| missing_link_check_row(id))?;

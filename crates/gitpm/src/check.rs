@@ -839,6 +839,7 @@ pub(crate) const NO_CATALOG: &str = "no catalog configured";
 
 /// Discover availability for selected packages without reading the full workspace.
 pub(crate) fn check_packages<'a>(
+    root: &Path,
     packages: impl IntoIterator<Item = (&'a String, &'a Installed)>,
     options: &crate::Options,
 ) -> Result<Vec<CheckRow>> {
@@ -852,7 +853,7 @@ pub(crate) fn check_packages<'a>(
     if state.packages.is_empty() {
         return Ok(Vec::new());
     }
-    check_state(&state, options.catalog.as_deref(), options.custom_ssh)
+    check_state(root, &state, options.catalog.as_deref(), options.custom_ssh)
 }
 
 /// Rows of `state` against the catalog at `location`; without one, a protected package
