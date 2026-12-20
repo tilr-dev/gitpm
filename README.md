@@ -13,9 +13,6 @@ scripts/build-apple.sh           universal macOS staticlib + Swift bindings
 scripts/package-cli.sh           release archive of the `gitpm` binary (release.yml)
 ```
 
-The shared specification authorization checker for pull requests into main is documented
-in [Specification authorization checker](docs/spec-change.md), including local use.
-
 The CI `gitleaks` check on pushes, pull requests and merge queue groups scans HEAD
 and all its ancestors, excluding unrelated fetched branches. Run the same scan locally:
 
@@ -246,6 +243,10 @@ release mode), and `update ID` follows it:
 | `install SRC --ref feature` | `{"branch": "feature"}` | HEAD of `origin/feature`, by commit (no version bump needed) |
 | `install SRC --dev` | `{"branch": "main"}` (the origin's default branch, by name) | HEAD of `origin/main` |
 
+For `install`, the library rejects an empty ref or one starting with `-` (such as
+`--ref -x`) with `invalid_argument` before cloning the source or using the network.
+A well-formed ref that the origin lacks still fails after cloning.
+
 A ref is resolved against the origin by exact name: a tag, then an origin branch, then a
 commit ID (7 to 64 lowercase hex digits); `HEAD` is the origin's default branch, recorded
 by its name. A fresh clone finds a branch the origin has as `origin/BRANCH`; local
@@ -465,7 +466,7 @@ prints the provider's installed and declared versions.
 Output: stdout carries the result lines (one per affected package for workspace-mutating
 commands, JSON for `list`, `catalog links` and `catalog register`); everything else goes to stderr:
 `Warning: …` lines taken from the result (ignored metadata keys, skipped release tags,
-the dist report), `[y/N]` prompts with what they list, and failures. A failure prints
+the dist report), `[y/N]` prompts with what they list, and failures. Most failures print
 `Error: MESSAGE`, for a library error also `Error kind: KIND` (and one `  - item` line
 per lost item for `local_changes` outside update and rollback, whose message already
 lists them, and for an uninstall's `has_dependents`) and, where a gitpm command helps, one `Hint: …` line
@@ -473,6 +474,23 @@ naming it; the exit status is 1. The CLI checks only the command line (unknown, 
 or misplaced options, value sets, argument counts); domain rules and option
 combinations are the library's, which also returns everything the CLI prints, so a host
 gets the same through the FFI.
+
+For a missing or extra positional argument, gitpm names the first missing
+placeholder or unexpected value on stderr, shows the command's usage and suggests
+`--help`. It exits with status 1 before opening the workspace. For example,
+`gitpm install` reports `error: missing required argument '<SOURCE>'`. An extra
+argument looks like this:
+
+```console
+$ gitpm install a b c
+error: unexpected argument 'c' found
+
+Usage: gitpm install <SOURCE> [ID]
+
+For more information, try '--help'.
+```
+
+A library error includes the error kind and may suggest a recovery command.
 
 ```console
 $ gitpm forget 7e6e8392-7be8-55ae-bd03-2b430b1c5d59 && gitpm install ./hello
@@ -566,9 +584,13 @@ Changed in 0.6 (no backward compatibility before 1.0; every entry is **BREAKING*
   redirects (initial loopback HTTP is accepted for local testing).
   Build revisions retain their catalog location and release metadata in state, separately
   from verified-catalog protection, and store current/previous verified output under
-  `builds/<id>/<archive-sha256>/`. Updates use the recorded catalog; rollback, enable and
-  `sync-dist` use local output without network access. Ref/dev/detach updates switch to
-  Git. Fork continues cloning the recorded source repository. Existing library and FFI
+  `builds/<id>/<archive-sha256>/`. Updates use the recorded catalog. If a library
+  caller installs a build with `Manager::install_release` and no catalog, updating
+  that package with `Target::Recorded` or `Target::Release` without detach returns
+  `invalid_argument` (`no catalog configured`) and leaves the workspace unchanged.
+  Rollback, enable and `sync-dist` use local output without network access.
+  Explicit ref, branch, dev and supported detach updates switch to Git. Fork
+  continues cloning the recorded source repository. Existing library and FFI
   install/update/rollback entrypoints support both sources; the CLI only presents results.
 
 - **BREAKING:** Manifests accept `dist` (a package-relative folder, default `"dist"`; `"."` selects
@@ -1282,8 +1304,11 @@ Each package index has `schema: 1`, `id`, `source`, `versions` (version-to-relea
 links), and `latest`: `{version, title, description, provides, tags}`. The summary
 selects the newest stable release, or the newest prerelease when no stable release
 exists. Missing strings are `null`, missing lists are `[]`. Writers publish the summary
-and version links together under the catalog lock with an atomic rename. Directory
-files remain links only.
+and version links together under the catalog lock with an atomic rename.
+When adding a version, `catalog register` returns a `catalog` error and leaves
+the catalog unchanged if it cannot read or validate the published release
+selected for the summary.
+Directory files remain links only.
 
 ## Package metadata
 
@@ -1402,6 +1427,10 @@ $ gitpm list --provides theme | jq '.resolved[] | {id, title, description, provi
   their existing targets.
 
 ## API overview
+
+`Manager::open_with` resolves a relative local `Options.catalog` folder or JSON file
+against the process working directory when the manager opens. Later directory changes
+do not affect which catalog the manager uses.
 
 ```rust
 use gitpm::{Manager, Options};

@@ -1918,6 +1918,25 @@ fn uninstall_on_tty_asks_before_losing_work() {
 }
 
 #[test]
+fn install_names_the_first_extra_argument_and_creates_nothing() {
+    let f = Fixture::new();
+    let before = tree_snapshot(&f.dir);
+    for args in [
+        &["install", "a", "b", "c"][..],
+        &["install", "a", "b", "c", "d"],
+    ] {
+        let (success, stdout, stderr) = f.output(args);
+        assert!(!success);
+        assert!(stdout.is_empty());
+        assert_eq!(
+            stderr,
+            "error: unexpected argument 'c' found\n\nUsage: gitpm install <SOURCE> [ID]\n\nFor more information, try '--help'.\n"
+        );
+        assert_eq!(tree_snapshot(&f.dir), before);
+    }
+}
+
+#[test]
 fn usage_errors_name_the_problem_and_create_nothing() {
     let f = Fixture::new();
     for (args, message) in [
@@ -1927,19 +1946,19 @@ fn usage_errors_name_the_problem_and_create_nothing() {
         ),
         (
             &["catalog", "show", "extra"][..],
-            "catalog show: expected 0 argument(s), got 1",
+            "error: unexpected argument 'extra' found\n\nUsage: gitpm catalog show\n",
         ),
         (
             &["catalog", "links", "extra"][..],
-            "catalog links: expected 0 argument(s), got 1",
+            "error: unexpected argument 'extra' found\n\nUsage: gitpm catalog links\n",
         ),
         (
             &["catalog", "update", "extra"][..],
-            "catalog update: expected 0 argument(s), got 1",
+            "error: unexpected argument 'extra' found\n\nUsage: gitpm catalog update\n",
         ),
         (
             &["catalog", "register"][..],
-            "catalog register: expected 1 argument(s), got 0",
+            "error: missing required argument '<SOURCE>'\n\nUsage: gitpm catalog register <SOURCE> --ref <REF>\n",
         ),
         (
             &["catalog", "show", "--sources", "list.txt"][..],
@@ -1994,10 +2013,13 @@ fn usage_errors_name_the_problem_and_create_nothing() {
             ][..],
             "--force given more than once",
         ),
-        (&["update"][..], "update: expected 1 argument(s), got 0"),
+        (
+            &["update"][..],
+            "error: missing required argument '<ID>'\n\nUsage: gitpm update <ID>\n",
+        ),
         (
             &["rollback", "75494f24-1c7e-5480-9e39-738ff3d038c4", "c"][..],
-            "rollback: expected 1 argument(s), got 2",
+            "error: unexpected argument 'c' found\n\nUsage: gitpm rollback <ID>\n",
         ),
         (&["uninstall", "bad id"][..], "UUID"),
         (
@@ -2918,6 +2940,35 @@ fn update_past_a_broken_historical_tag_warns_about_it() {
         stderr.contains("Warning: skipped release tag v1.5.0: invalid manifest"),
         "{stderr}"
     );
+}
+
+#[test]
+fn install_rejects_option_like_ref_before_clone() {
+    let f = Fixture::new();
+    let trace = f.dir.join("git.trace");
+    let install = |reference: &str| {
+        fs::write(&trace, "").unwrap();
+        let out = f
+            .pm()
+            .env("GIT_TRACE", &trace)
+            .args(["install", f.repo.to_str().unwrap(), "--ref", reference])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert!(!out.status.success(), "{reference}");
+        assert!(stderr.contains("Error kind: invalid_argument"), "{stderr}");
+        let log = fs::read_to_string(&trace).unwrap();
+        (stderr, log.contains("git clone "))
+    };
+
+    let (error, cloned) = install("-x");
+    assert!(error.contains("invalid git ref"), "{error}");
+    assert!(!cloned, "option-like ref triggered a clone");
+
+    // A plausible but missing name needs a clone, also proving the trace sees it.
+    let (error, cloned) = install("missing-branch");
+    assert!(error.contains("unknown ref missing-branch"), "{error}");
+    assert!(cloned, "missing ref did not trigger a clone");
 }
 
 /// `--ref` names exact refs only; the already-installed line says the recorded mode.

@@ -13,7 +13,9 @@ use crate::{
     check::{self, CheckRow},
     deps, identity,
     lost_work::{self, clean},
-    model::{manifest_json, package_manifest, resolve_ref, resolve_upstream_ref, revision},
+    model::{
+        manifest_json, package_manifest, resolve_ref, resolve_upstream_ref, revision, valid_git_ref,
+    },
     packages, releases, scaffold, transport,
     txn::{self, Txn},
     valid_id,
@@ -56,6 +58,7 @@ enum Activation {
 #[derive(Clone, Debug, Default)]
 pub struct Options {
     /// Catalog location (local folder, JSON file or HTTP(S) URL) for catalog-based operations.
+    /// Relative local paths are resolved against the working directory at manager open.
     pub catalog: Option<String>,
     /// Preserve the SSH transport supplied by the caller's environment.
     pub custom_ssh: bool,
@@ -770,7 +773,7 @@ impl Manager {
     /// Open (and create, if missing) the workspace at `root`. The root path and
     /// `options` are validated first (for example a local catalog location that does not
     /// exist is refused with [`Error::InvalidArgument`]), so a refusal creates nothing.
-    pub fn open_with(root: impl AsRef<Path>, options: Options) -> Result<Self> {
+    pub fn open_with(root: impl AsRef<Path>, mut options: Options) -> Result<Self> {
         let root = std::path::absolute(root)?;
         let file_name = root
             .file_name()
@@ -781,9 +784,10 @@ impl Manager {
         file_name
             .to_str()
             .require(Error::Workspace, "non-UTF8 workspace name")?;
-        if let Some(location) = &options.catalog {
-            catalog::validate_location(location)?;
-        }
+        options.catalog = options
+            .catalog
+            .map(catalog::resolve_manager_location)
+            .transpose()?;
         txn::create_workspace_dirs(parent)?;
         // Keyed by the real path: a symlinked spelling of the root or of its parent is
         // the same workspace and must take the same lock.
@@ -1035,6 +1039,9 @@ impl Manager {
         target: InstallTarget,
         force: bool,
     ) -> Result<InstallResult> {
+        if let InstallTarget::Ref(reference) = &target {
+            valid_git_ref(reference)?;
+        }
         self.fetch_package(source, package, &target, Activation::Install { force })
     }
     /// Clone, verify and record a package exactly as [`Manager::install_package`] does,
@@ -2006,6 +2013,8 @@ impl Manager {
     /// [`UnchangedReason::NotInCatalog`]; a ref or branch target is refused with
     /// `invalid_argument`. `detach` drops the protection first and then updates from the
     /// origin by `target`, in one transaction.
+    /// A build with no recorded catalog returns `invalid_argument` ("no catalog
+    /// configured") for `Recorded` and `Release` targets without detach.
     pub fn update_with(
         &self,
         id: &str,
@@ -2103,6 +2112,8 @@ impl Manager {
                         if p.build.is_some() {
                             return Ok(unchanged(None, Vec::new()));
                         }
+                    } else if p.build.is_some() {
+                        return Err(Error::InvalidArgument(check::NO_CATALOG.into()));
                     }
                 }
                 let transitioning_build = p.build.is_some();
