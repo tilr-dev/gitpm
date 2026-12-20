@@ -7,6 +7,7 @@ Defines the error contract shared by the library, CLI and FFI: one typed error w
 ## Requirements
 
 ### Requirement: Stable error kinds
+**ID**: errors-stable-error-kinds
 Every failure SHALL be a `gitpm::Error` whose `kind()` is one of: not_installed, already_installed, local_changes, locked, invalid_id, invalid_manifest, invalid_version, invalid_argument, version_conflict, no_previous_version, no_releases, repository_not_found, workspace, catalog, git, http, auth, unsupported, dependency_conflict, has_dependents, incompatible_replacement, not_deployed, invalid_data, io. A kind MUST never change for an existing variant.
 
 #### Scenario: Where the less obvious kinds arise
@@ -32,6 +33,7 @@ Every failure SHALL be a `gitpm::Error` whose `kind()` is one of: not_installed,
 - **AND** this is covered by `workspace::every_operation_on_a_missing_id_fails_without_changes`
 
 ### Requirement: README lists exactly the kinds
+**ID**: errors-readme-lists-exactly-the-kinds
 README "Error kinds" SHALL list exactly the kinds the library defines. Verified by `error::readme_lists_exactly_the_error_kinds`.
 
 #### Scenario: New variant without docs
@@ -39,6 +41,7 @@ README "Error kinds" SHALL list exactly the kinds the library defines. Verified 
 - **THEN** the unit test fails
 
 ### Requirement: Display is the complete message
+**ID**: errors-display-is-the-complete-message
 `Display` of an error SHALL be the complete human message in English. Library messages SHALL be neutral (no CLI command, flag or hosting service; the CLI adds hints, cli). Structured variants SHALL carry their data: `LocalChanges.items`, `HasDependents.dependents` and `.lost_work` (the uninstall plan's; empty otherwise), `IncompatibleReplacement.consumers`, `NotDeployed.sync`. Verified by `error::display_is_the_complete_message` and `error::messages_name_no_cli_command`.
 
 #### Scenario: Has dependents
@@ -50,6 +53,7 @@ README "Error kinds" SHALL list exactly the kinds the library defines. Verified 
 - **THEN** the library message states the problem only (for example "the repository root is a package; a multi-package repository needs gitpm.json") and the CLI prints the command as a `Hint:` line
 
 ### Requirement: Conversions choose documented kinds
+**ID**: errors-conversions-choose-documented-kinds
 I/O errors (and `StripPrefixError`, `SystemTimeError`) SHALL map to `io`, JSON and UTF-8 errors to `invalid_data`, integer parse errors to `invalid_version`. Verified by `error::conversions_choose_the_documented_kind`.
 
 #### Scenario: Unreadable file
@@ -57,6 +61,7 @@ I/O errors (and `StripPrefixError`, `SystemTimeError`) SHALL map to `io`, JSON a
 - **THEN** the error kind is `io` (a `state.json` that cannot be parsed is `invalid_data`, see workspace-layout)
 
 ### Requirement: Errors name the package
+**ID**: errors-errors-name-the-package
 Errors about a package SHALL name its ID (and version where relevant) in the library message, including repeated forget/uninstall, unknown IDs, catalog conflicts, update and rollback refusals and the per-package refusals of `update all`; the CLI SHALL add nothing to the message, and the FFI `PmError` SHALL carry the ID in `id`. Verified by `workspace::every_operation_on_a_missing_id_fails_without_changes` and `error::package_errors_name_the_package`.
 
 #### Scenario: Repeated forget
@@ -84,6 +89,7 @@ Errors about a package SHALL name its ID (and version where relevant) in the lib
 - **THEN** the `invalid_manifest` message starts with `d135a7cf-1c63-549a-93cb-8f89656b2ced:` and the FFI error carries `id` `d135a7cf-1c63-549a-93cb-8f89656b2ced` (`update_all_invalid_requirement_names_the_package`, `update_all_invalid_requirement_in_the_catalog_names_the_package`, `workspace::update_all_invalid_requirement_on_the_branch_names_the_package`)
 
 ### Requirement: Failing operations leave the workspace unchanged
+**ID**: errors-failing-operations-leave-the-workspace-unchanged
 Every failing `Manager` operation, update and rollback included, SHALL leave the workspace byte-identical (tree hash: files and state) with no transaction directory left behind. This requirement is the single source for that guarantee; the staging and journal mechanism is in transactions-locking. Verified by `workspace::every_operation_rejects_invalid_ids_without_changes` and `workspace::every_operation_on_a_missing_id_fails_without_changes`.
 
 #### Scenario: Fresh workspace root

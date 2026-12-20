@@ -25,7 +25,12 @@ struct Invocation {
 fn main() {
     let mut invocation = Invocation::default();
     if let Err(error) = run(&mut invocation) {
-        eprintln!("Error: {error:#}");
+        let prefix = if error.is::<ArgumentError>() {
+            "error"
+        } else {
+            "Error"
+        };
+        eprintln!("{prefix}: {error:#}");
         if let Some(pm_error) = error.downcast_ref::<PmError>() {
             if let PmError::LocalChanges { items, .. }
             | PmError::HasDependents {
@@ -829,6 +834,55 @@ fn catalog_command(args: &mut Vec<String>, help: bool) -> Result<()> {
     }
     Ok(())
 }
+#[derive(Debug)]
+struct ArgumentError(String);
+
+impl std::fmt::Display for ArgumentError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Keep positional validation and the short usage in sync. Options have already
+/// been removed, so only required positionals contribute to the minimum.
+fn validate_arguments(command: &str, args: &[String], from_source: bool) -> Result<()> {
+    let (required, suffix): (&[&str], &str) = match command {
+        "catalog show" | "catalog update" | "list" | "check" | "catalog links" | "sync-dist" => {
+            (&[], "")
+        }
+        "dependency add" => (&["<PACKAGE>", "<DEPENDENCY>", "<REQUIREMENT>"], ""),
+        "dependency update" => (&["<PACKAGE>", "<OLD>", "<NEW>", "<REQUIREMENT>"], ""),
+        "dependency remove" => (&["<PACKAGE>", "<DEPENDENCY>"], ""),
+        "fork" if from_source || !args.is_empty() => return Ok(()),
+        "fork" => (&["<ID>"], " [ID...] --into <DIR>"),
+        "auth" => (&["check", "<GIT_URL>"], ""),
+        "commit" => (&["<REPO>", "<VERSION>"], ""),
+        "remote" => (&["<REPO>", "<URL>"], ""),
+        "install" | "download" => (&["<SOURCE>"], " [ID]"),
+        "catalog register" => (&["<SOURCE>"], " --ref <REF>"),
+        "init" => (&["<NAME>"], " --into <DIR>"),
+        "link" => (&["<LOCAL_PACKAGE_PATH>"], ""),
+        "packages" => (&["<DIR>"], ""),
+        "replace" | "replace-check" | "replace-resolve" => (&["<ORIGINAL>"], " --with <PROVIDER>"),
+        _ => (&["<ID>"], ""),
+    };
+    let max = required.len() + usize::from(matches!(command, "install" | "download"));
+    let problem = if let Some(missing) = required.get(args.len()) {
+        format!("missing required argument '{missing}'")
+    } else if let Some(extra) = args.get(max) {
+        format!("unexpected argument '{extra}' found")
+    } else {
+        return Ok(());
+    };
+    let usage = std::iter::once(command)
+        .chain(required.iter().copied())
+        .collect::<Vec<_>>()
+        .join(" ");
+    Err(anyhow::Error::msg(ArgumentError(format!(
+        "{problem}\n\nUsage: gitpm {usage}{suffix}\n\nFor more information, try '--help'."
+    ))))
+}
+
 fn run(invocation: &mut Invocation) -> Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let root = option(&mut args, "--root")?
@@ -981,25 +1035,7 @@ fn run(invocation: &mut Invocation) -> Result<()> {
         !matches!(command, "replace" | "replace-check" | "replace-resolve") || with.is_some(),
         "{command} needs --with PROVIDER"
     );
-    let expected = match command {
-        "catalog show" | "catalog update" | "list" | "check" | "catalog links" | "sync-dist" => 1,
-        "dependency add" => 4,
-        "dependency update" => 5,
-        "dependency remove" => 3,
-        // fork ID [ID...]: one or more installed IDs.
-        "fork" if from.is_some() => args.len(),
-        "fork" => args.len().max(2),
-        "auth" | "commit" | "remote" => 3,
-        // install SOURCE [ID]: a positional package ID instead of --package.
-        "install" | "download" if args.len() == 3 => 3,
-        _ => 2,
-    };
-    ensure!(
-        args.len() == expected,
-        "{command}: expected {} argument(s), got {}; use --help",
-        expected - 1,
-        args.len() - 1
-    );
+    validate_arguments(command, &args[1..], from.is_some())?;
     let id = args.get(1).map(String::as_str).unwrap_or("");
     *invocation = Invocation {
         command: command.to_owned(),
