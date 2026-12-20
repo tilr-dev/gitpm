@@ -7,6 +7,7 @@ Defines how workspace changes stay atomic and serialized: journaled transactions
 ## Requirements
 
 ### Requirement: Transactions stage only touched paths
+**ID**: transactions-locking-transactions-stage-only-touched-paths
 Mutations SHALL stage bare repositories, package worktrees, output and next state inside `.pm-txn`, leaving live paths untouched before commit. Commit SHALL journal changes, move replaced live paths to `.pm-txn/old`, publish staged paths and repair Git links, then atomically rename state last (errors, "Failing operations leave the workspace unchanged"). Untouched repositories SHALL NOT be rewritten except for keep-alive refs as described below.
 
 #### Scenario: Keep-alive refs after commit
@@ -34,6 +35,7 @@ Mutations SHALL stage bare repositories, package worktrees, output and next stat
 - **THEN** worktree Git links resolve to live managed paths, all retained worktrees remain usable, and no link depends on a removed transaction directory
 
 ### Requirement: Crash recovery
+**ID**: transactions-locking-crash-recovery
 A crash means process death or power loss, including interruption before a call returns. Commit SHALL sync only gitpm's journal, state and their publication/cleanup directories, leaving repository data durability to Git and the OS. On open and at transaction start, a committed journal SHALL be rolled forward and an uncommitted transaction discarded. Sync failures SHALL return errors without losing the recovery decision.
 
 #### Scenario: Durable commit ordering
@@ -73,6 +75,7 @@ A crash means process death or power loss, including interruption before a call 
 - **AND** this is covered by `txn::sync_errors_preserve_the_commit_decision_and_recovery`
 
 ### Requirement: Neighbouring folders are never touched
+**ID**: transactions-locking-neighbouring-folders-are-never-touched
 Recovery SHALL only touch `.pm-txn` inside the workspace root, never folders beside the workspace named like old stage folders. Verified by `workspace::neighbours_named_like_old_stage_folders_are_never_touched`.
 
 #### Scenario: Look-alike folder
@@ -80,6 +83,7 @@ Recovery SHALL only touch `.pm-txn` inside the workspace root, never folders bes
 - **THEN** opening `ws` leaves it alone
 
 ### Requirement: Workspace lock
+**ID**: transactions-locking-workspace-lock
 Single source for which commands open a workspace: a Manager SHALL hold an exclusive lock on `.<workspace root name>.lock` beside the workspace root for its lifetime, keyed by the real (canonical) path so a symlinked spelling takes the same lock. A second Manager on the same workspace SHALL fail with `locked` ("workspace is already in use"). Read-only views SHALL NOT open a Manager. Verified by `recovery_and_lock` and `workspace::symlinked_workspace_root_shares_the_lock`.
 
 #### Scenario: Who opens a workspace
@@ -91,6 +95,7 @@ Single source for which commands open a workspace: a Manager SHALL hold an exclu
 - **THEN** the second fails with `locked`, while `gitpm list` in the meantime succeeds and reports the last committed `state.json`
 
 ### Requirement: Locks are process-owned and survive crashes
+**ID**: transactions-locking-locks-are-process-owned-and-survive-crashes
 Workspace and catalog locks SHALL be process-owned POSIX record locks, not inherited by children and released when the owner dies. A process-wide set keyed by canonical path SHALL refuse repeated attempts before opening the file, preserving the held lock. Lock files SHALL be kept.
 
 #### Scenario: Killed owner
@@ -110,6 +115,7 @@ Workspace and catalog locks SHALL be process-owned POSIX record locks, not inher
 - **THEN** `lock::lock_is_exclusive_across_processes_and_released_by_a_dead_owner`, `lock::released_lock_is_free_while_other_threads_spawn_subprocesses`, `lock::refused_second_open_keeps_the_first_lock`, and `catalog::tests::refused_second_catalog_writer_keeps_the_first_lock` verify process ownership, release, and refused attempts
 
 ### Requirement: One Manager serializes its operations
+**ID**: transactions-locking-one-manager-serializes-its-operations
 `Manager` SHALL be `Send + Sync` and SHALL serialize its operations internally; the API is blocking and callers run it off the UI thread. Verified by `workspace::manager_is_send_and_sync` and `workspace::one_handle_serializes_concurrent_operations`.
 
 #### Scenario: Concurrent calls on one handle
@@ -117,6 +123,7 @@ Workspace and catalog locks SHALL be process-owned POSIX record locks, not inher
 - **THEN** they run one after the other and state is consistent
 
 ### Requirement: Managed paths are never followed through symlinks
+**ID**: transactions-locking-managed-paths-are-never-followed-through-symlinks
 Every directory between the root and a managed path (`repos`, `worktrees`, `dist`) MUST be a real directory; a symlinked or non-directory managed parent SHALL fail with `workspace` and nothing SHALL be written or deleted through it. Verified by `workspace::symlinked_namespace_directory_is_never_followed` and `a_uuid_path_that_is_not_a_folder_blocks_nothing_else`.
 
 #### Scenario: Symlinked namespace
@@ -132,6 +139,7 @@ Every directory between the root and a managed path (`repos`, `worktrees`, `dist
 - **THEN** an operation using that managed checkout path refuses with `workspace` and changes nothing through it
 
 ### Requirement: Link transactions own entries and never their targets
+**ID**: transactions-locking-link-transactions-own-entries-and-never-their-targets
 Transactions SHALL stage and journal the deployed symlink entry, then publish state last, under the existing recovery protocol. Cleanup, removal and crash recovery MUST NOT follow a deployed link or recurse into its target, including dangling or externally retargeted links. The leaf symlink exception MUST NOT relax "Managed paths are never followed through symlinks" for managed parent directories. Atomicity SHALL cover workspace entries and state, not externally edited content.
 
 #### Scenario: Failure before commit
@@ -151,6 +159,7 @@ Transactions SHALL stage and journal the deployed symlink entry, then publish st
 - **THEN** link deployment or removal refuses with `workspace` without writing or deleting through that parent
 
 ### Requirement: Worktree removal avoids unnecessary bare copies
+**ID**: transactions-locking-worktree-removal-avoids-unnecessary-bare-copies
 Removing a package worktree SHALL NOT stage a bare repository that is being deleted or has no registration for that package. Retained bare repositories without that registration SHALL remain in place.
 
 #### Scenario: Last repository user is removed

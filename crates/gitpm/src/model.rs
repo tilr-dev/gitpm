@@ -832,12 +832,18 @@ pub(crate) fn revision(repo: &Path, m: &Manifest, custom_ssh: bool) -> Result<Re
     })
 }
 
-pub(crate) fn resolve_ref(repo: &Path, reference: &str, custom_ssh: bool) -> Result<String> {
+/// Check the argument without consulting a repository.
+pub(crate) fn valid_git_ref(reference: &str) -> Result<()> {
     ensure!(
         !reference.is_empty() && !reference.starts_with('-'),
         InvalidArgument,
         "invalid git ref"
     );
+    Ok(())
+}
+
+pub(crate) fn resolve_ref(repo: &Path, reference: &str, custom_ssh: bool) -> Result<String> {
+    valid_git_ref(reference)?;
     transport::resolve_commit(repo, reference, custom_ssh)
 }
 
@@ -867,11 +873,7 @@ pub(crate) fn resolve_upstream_ref(
     reference: &str,
     custom_ssh: bool,
 ) -> Result<(String, Mode)> {
-    ensure!(
-        !reference.is_empty() && !reference.starts_with('-'),
-        InvalidArgument,
-        "invalid git ref"
-    );
+    valid_git_ref(reference)?;
     let exists = |full: &str| transport::verify_ref(repo, full, custom_ssh).is_ok();
     let branch = |name: &str| -> Result<(String, Mode)> {
         let commit = resolve_ref(repo, &format!("refs/remotes/origin/{name}"), custom_ssh)?;

@@ -87,3 +87,18 @@ pub(crate) fn sync_file(file: &fs::File) -> std::io::Result<()> {
 pub(crate) fn sync_file(file: &fs::File) -> std::io::Result<()> {
     file.sync_all()
 }
+
+/// Under the writer lock every temporary is from a dead writer.
+pub(crate) fn remove_stale_temporaries(dir: &Path) -> Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let name = entry.file_name();
+        if kind.is_dir() {
+            remove_stale_temporaries(&entry.path())?;
+        } else if kind.is_file() && name.to_string_lossy().ends_with(".tmp") {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
+}

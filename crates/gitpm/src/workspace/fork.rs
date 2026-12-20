@@ -380,11 +380,7 @@ pub fn fork_source_with(
 /// A fresh clone has no stale local branches. Resolve normal Git expressions,
 /// translating branch names to origin refs when they are not local branches.
 fn resolve_source_ref(repo: &Path, reference: &str, custom_ssh: bool) -> Result<String> {
-    ensure!(
-        !reference.is_empty() && !reference.starts_with('-'),
-        InvalidArgument,
-        "invalid git ref"
-    );
+    valid_git_ref(reference)?;
     if let Ok(commit) = resolve_ref(repo, reference, custom_ssh) {
         return Ok(commit);
     }

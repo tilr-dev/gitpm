@@ -24,6 +24,7 @@ pub mod identity;
 pub mod list;
 mod lock;
 mod lost_work;
+mod manifest_cache;
 mod model;
 pub mod packages;
 pub mod releases;
@@ -48,7 +49,8 @@ pub use workspace::{
     DistSync, ForgetResult, ForkedPackage, HeldBack, HeldBackReason, IncompatibleConsumer,
     InstallResult, InstallTarget, InstalledDependency, LinkResult, Manager, Options, PackageFork,
     ReplacementCheck, ReplacementIssue, ReplacementPlan, ReplacementResolution, RevisionChange,
-    SkippedDist, Target, Unchanged, UnchangedReason, UninstallPlan, UpdateAllPlan, UpdateOptions,
+    SkippedDist, SkippedDistKind, Target, Unchanged, UnchangedReason, UninstallPlan, UpdateAllPlan,
+    UpdateOptions,
 };
 
 mod artifact;

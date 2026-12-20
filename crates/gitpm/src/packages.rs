@@ -20,7 +20,7 @@ pub struct Config {
 }
 
 /// One package of a repository at a commit.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Package {
     /// Folder relative to the repository root, `/`-separated; empty for the root package.
     pub path: String,
@@ -417,6 +417,16 @@ pub(crate) fn find_at_with_ssh(
     id: Option<&str>,
     custom_ssh: bool,
 ) -> Result<Package> {
+    find_and_record(repo, commit, id, custom_ssh, None)
+}
+
+pub(crate) fn find_and_record(
+    repo: &Path,
+    commit: &str,
+    id: Option<&str>,
+    custom_ssh: bool,
+    cache: Option<crate::manifest_cache::Cache<'_>>,
+) -> Result<Package> {
     if let Some(id) = id {
         valid_id(id)?;
     }
@@ -435,11 +445,20 @@ pub(crate) fn find_at_with_ssh(
                 manifest.id
             );
         }
-        return Ok(Package {
+        let package = Package {
             path: String::new(),
             manifest,
-        });
+        };
+        if let Some(cache) = cache {
+            cache.remember(commit, std::slice::from_ref(&package));
+        }
+        return Ok(package);
     };
+    if let Some(cache) = cache
+        && layout.problems.is_empty()
+    {
+        cache.remember(commit, &layout.packages);
+    }
     let at = format!(" at commit {}", &commit[..commit.len().min(12)]);
     layout.select(id, &at)
 }

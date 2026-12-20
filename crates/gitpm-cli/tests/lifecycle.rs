@@ -1115,6 +1115,38 @@ fn uuids_reject_scoped_names_and_path_traversal() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn catalog_publication_reports_the_dist_symlink_path() {
+    let f = Fixture::new();
+    std::os::unix::fs::symlink("index.js", f.repo.join("dist/link.js")).unwrap();
+    f.release("1.1.0", "new release");
+    fs::write(f.dir.join("sources.txt"), "./upstream\n").unwrap();
+
+    for args in [
+        &[
+            "catalog",
+            "register",
+            f.repo.to_str().unwrap(),
+            "--ref",
+            "v1.1.0",
+        ][..],
+        &["catalog", "update"][..],
+    ] {
+        let output = f.pm().current_dir(&f.dir).args(args).output().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{args:?}");
+        assert!(
+            stderr.contains("Error kind: unsupported"),
+            "{args:?}: {stderr}"
+        );
+        assert!(
+            stderr.contains("symlinks are not supported: dist/link.js"),
+            "{args:?}: {stderr}"
+        );
+    }
+}
+
 #[test]
 fn local_catalog_register_read_install_and_immutable_versions() {
     let f = Fixture::new();
@@ -1918,6 +1950,25 @@ fn uninstall_on_tty_asks_before_losing_work() {
 }
 
 #[test]
+fn install_names_the_first_extra_argument_and_creates_nothing() {
+    let f = Fixture::new();
+    let before = tree_snapshot(&f.dir);
+    for args in [
+        &["install", "a", "b", "c"][..],
+        &["install", "a", "b", "c", "d"],
+    ] {
+        let (success, stdout, stderr) = f.output(args);
+        assert!(!success);
+        assert!(stdout.is_empty());
+        assert_eq!(
+            stderr,
+            "error: unexpected argument 'c' found\n\nUsage: gitpm install <SOURCE> [ID]\n\nFor more information, try '--help'.\n"
+        );
+        assert_eq!(tree_snapshot(&f.dir), before);
+    }
+}
+
+#[test]
 fn usage_errors_name_the_problem_and_create_nothing() {
     let f = Fixture::new();
     for (args, message) in [
@@ -1927,19 +1978,19 @@ fn usage_errors_name_the_problem_and_create_nothing() {
         ),
         (
             &["catalog", "show", "extra"][..],
-            "catalog show: expected 0 argument(s), got 1",
+            "error: unexpected argument 'extra' found\n\nUsage: gitpm catalog show\n",
         ),
         (
             &["catalog", "links", "extra"][..],
-            "catalog links: expected 0 argument(s), got 1",
+            "error: unexpected argument 'extra' found\n\nUsage: gitpm catalog links\n",
         ),
         (
             &["catalog", "update", "extra"][..],
-            "catalog update: expected 0 argument(s), got 1",
+            "error: unexpected argument 'extra' found\n\nUsage: gitpm catalog update\n",
         ),
         (
             &["catalog", "register"][..],
-            "catalog register: expected 1 argument(s), got 0",
+            "error: missing required argument '<SOURCE>'\n\nUsage: gitpm catalog register <SOURCE> --ref <REF>\n",
         ),
         (
             &["catalog", "show", "--sources", "list.txt"][..],
@@ -1994,10 +2045,13 @@ fn usage_errors_name_the_problem_and_create_nothing() {
             ][..],
             "--force given more than once",
         ),
-        (&["update"][..], "update: expected 1 argument(s), got 0"),
+        (
+            &["update"][..],
+            "error: missing required argument '<ID>'\n\nUsage: gitpm update <ID>\n",
+        ),
         (
             &["rollback", "75494f24-1c7e-5480-9e39-738ff3d038c4", "c"][..],
-            "rollback: expected 1 argument(s), got 2",
+            "error: unexpected argument 'c' found\n\nUsage: gitpm rollback <ID>\n",
         ),
         (&["uninstall", "bad id"][..], "UUID"),
         (
@@ -2920,6 +2974,35 @@ fn update_past_a_broken_historical_tag_warns_about_it() {
     );
 }
 
+#[test]
+fn install_rejects_option_like_ref_before_clone() {
+    let f = Fixture::new();
+    let trace = f.dir.join("git.trace");
+    let install = |reference: &str| {
+        fs::write(&trace, "").unwrap();
+        let out = f
+            .pm()
+            .env("GIT_TRACE", &trace)
+            .args(["install", f.repo.to_str().unwrap(), "--ref", reference])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert!(!out.status.success(), "{reference}");
+        assert!(stderr.contains("Error kind: invalid_argument"), "{stderr}");
+        let log = fs::read_to_string(&trace).unwrap();
+        (stderr, log.contains("git clone "))
+    };
+
+    let (error, cloned) = install("-x");
+    assert!(error.contains("invalid git ref"), "{error}");
+    assert!(!cloned, "option-like ref triggered a clone");
+
+    // A plausible but missing name needs a clone, also proving the trace sees it.
+    let (error, cloned) = install("missing-branch");
+    assert!(error.contains("unknown ref missing-branch"), "{error}");
+    assert!(cloned, "missing ref did not trigger a clone");
+}
+
 /// `--ref` names exact refs only; the already-installed line says the recorded mode.
 #[test]
 fn refs_are_exact_and_the_mode_is_named() {
@@ -3416,6 +3499,74 @@ fn file_formats_use_version_one_and_refuse_other_versions() {
         }
         fs::write(&path, original).unwrap();
     }
+}
+
+#[test]
+fn linked_updates_only_discover_releases_from_link_sources() {
+    let f = Fixture::new();
+    let managed = Fixture::new();
+    let manifest = managed.repo.join("plugin.json");
+    let mut package: serde_json::Value =
+        serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    package["id"] = "b4db3752-788f-590f-815a-60e10be71ae5".into();
+    fs::write(&manifest, serde_json::to_vec(&package).unwrap()).unwrap();
+    managed.git(&["add", "plugin.json"]);
+    managed.git(&["commit", "-m", "Set managed package ID"]);
+    managed.git(&["tag", "-f", "v1.0.0"]);
+    let managed_source = managed.repo.to_str().unwrap();
+    let link_source = f.repo.to_str().unwrap();
+    f.cli_without_catalog(&["install", managed_source], true);
+    f.git(&["config", "remote.origin.url", link_source]);
+    f.cli_without_catalog(&["link", link_source], true);
+    f.release("1.1.0", "next linked release");
+
+    let trace = f.dir.join("git-trace.json");
+    let update = |id| {
+        let output = f
+            .pm()
+            .env_remove("GITPM_CATALOG")
+            .env("GIT_TRACE2_EVENT", &trace)
+            .args(["update", id])
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            output.status.success(),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            stdout
+                .contains("version 1.1.0 is available; package is dev-linked and was not updated"),
+            "{stdout}"
+        );
+
+        let queries: Vec<_> = fs::read_to_string(&trace)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+            .filter(|event| event["event"] == "start")
+            .filter_map(|event| {
+                let argv = event["argv"].as_array()?;
+                argv.iter()
+                    .any(|arg| arg == "ls-remote")
+                    .then(|| argv.last().unwrap().as_str().unwrap().to_owned())
+            })
+            .collect();
+        fs::remove_file(&trace).unwrap();
+        queries
+    };
+
+    let moved_source = managed.dir.join("unreachable");
+    fs::rename(&managed.repo, &moved_source).unwrap();
+    let single = update("3dce1568-569c-5b53-9321-37185e751947");
+    fs::rename(&moved_source, &managed.repo).unwrap();
+    let all = update("all");
+    assert_eq!(
+        [single, all],
+        [[link_source], [link_source]],
+        "ls-remote sources for update ID and update all, respectively"
+    );
 }
 
 #[test]

@@ -15,14 +15,40 @@ from gitpmtest import T, case
 ID = "3dce1568-569c-5b53-9321-37185e751947"
 REPO = "/fx/repos/3dce1568-569c-5b53-9321-37185e751947"
 OPT = "cli/option-validation"
-# Every command of `gitpm --help` (main.rs COMMANDS).
-COMMANDS = ["install", "install-catalog", "list", "check", "update", "rollback", "enable", "disable", "forget",
-            "restore", "uninstall", "fork", "replace", "replace-check", "replace-resolve", "sync-dist", "init", "commit", "remote", "auth",
-            "catalog show", "catalog links", "catalog update", "catalog register"]
-# Positional arguments each command takes (main.rs `expected` - 1). install takes SOURCE [ID]
-# (the message still says 1); fork takes ID [ID...] (no upper bound).
-ARITY = {"list": 0, "check": 0, "sync-dist": 0, "catalog show": 0, "catalog links": 0, "catalog update": 0,
-         "commit": 2, "remote": 2, "auth": 2}
+# Every leaf command and its expected usage after the command name.
+COMMANDS = {
+    "install": "<SOURCE> [ID]",
+    "install-catalog": "<ID>",
+    "link": "<LOCAL_PACKAGE_PATH>",
+    "download": "<SOURCE> [ID]",
+    "download-catalog": "<ID>",
+    "list": "",
+    "check": "",
+    "update": "<ID>",
+    "rollback": "<ID>",
+    "enable": "<ID>",
+    "disable": "<ID>",
+    "forget": "<ID>",
+    "restore": "<ID>",
+    "uninstall": "<ID>",
+    "fork": "<ID> [ID...] --into <DIR>",
+    "packages": "<DIR>",
+    "dependency add": "<PACKAGE> <DEPENDENCY> <REQUIREMENT>",
+    "dependency update": "<PACKAGE> <OLD> <NEW> <REQUIREMENT>",
+    "dependency remove": "<PACKAGE> <DEPENDENCY>",
+    "replace": "<ORIGINAL> --with <PROVIDER>",
+    "replace-check": "<ORIGINAL> --with <PROVIDER>",
+    "replace-resolve": "<ORIGINAL> --with <PROVIDER>",
+    "sync-dist": "",
+    "init": "<NAME> --into <DIR>",
+    "commit": "<REPO> <VERSION>",
+    "remote": "<REPO> <URL>",
+    "auth": "check <GIT_URL>",
+    "catalog show": "",
+    "catalog links": "",
+    "catalog update": "",
+    "catalog register": "<SOURCE> --ref <REF>",
+}
 ESC = "\x1b["
 
 
@@ -90,28 +116,26 @@ def wrong_argument_count(t: T):
     """3. Every command with too few (where required) and too many positional arguments."""
     before = t.snap(t.root, git=True)
     failures = []
-    for command in COMMANDS:
-        arity = ARITY.get(command, 1)
-        mode = ["--with", "661cc659-e3a3-507d-a04b-14fc4ecd8037"] if command in ("replace", "replace-check", "replace-resolve") else []
-        attempts = [] if command == "fork" else [3 if command == "install" else arity + 1]
-        if arity > 0:
-            attempts.append(0)
-            if arity == 2:
-                attempts.append(1)
+    for command, usage in COMMANDS.items():
+        required = usage.partition(" --")[0].partition(" [")[0].split()
+        mode = ["--with", "661cc659-e3a3-507d-a04b-14fc4ecd8037"] if "--with" in usage else []
+        attempts = list(range(len(required)))
+        if "[ID...]" not in usage:
+            attempts.append(len(required) + (2 if "[ID]" in usage else 1))
         for n in attempts:
             args = [f"arg{i}" for i in range(n)]
             if command == "auth" and args:
                 args[0] = "check"
             r = t.gitpm(*command.split(), *args, *mode)
-            problems = []
-            if r.code == 0:
-                problems.append("exit 0")
-            if f"{command}: expected" not in r.err or f"got {n}; use --help" not in r.err:
-                problems.append(f"message {r.err.strip()!r}")
-            if problems:
-                failures.append(f"gitpm {command} with {n} argument(s): {', '.join(problems)}")
+            if n < len(required):
+                problem = f"missing required argument '{required[n]}'"
             else:
-                print(f"  ok: {command} with {n} argument(s) refused")
+                problem = f"unexpected argument '{args[-1]}' found"
+            synopsis = f"gitpm {command} {usage}".rstrip()
+            expected = f"error: {problem}\n\nUsage: {synopsis}\n\nFor more information, try '--help'.\n"
+            if r.code != 1 or r.out or r.err != expected:
+                failures.append(f"gitpm {command} {args}: exit {r.code}, stdout {r.out!r}, "
+                                f"stderr {r.err!r}, expected {expected!r}")
     t.same(before, "fixture")
     t.eq(failures, [], "argument-count failures")
 

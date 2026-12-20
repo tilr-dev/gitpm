@@ -142,6 +142,7 @@ pub(crate) struct Txn {
     dir: PathBuf,
     journal: Journal,
     committed: bool,
+    manifests: crate::manifest_cache::Pending,
     pub(crate) warnings: Vec<String>,
 }
 
@@ -291,10 +292,23 @@ impl Txn {
             dir,
             journal: Journal::default(),
             committed: false,
+            manifests: Default::default(),
             warnings: Vec::new(),
         })
     }
-    /// The live workspace root (read-only during the transaction).
+    /// Release metadata is independent of the installed state and its journal.
+    pub(crate) fn manifest_cache<'a>(
+        &'a self,
+        source: &'a str,
+    ) -> crate::manifest_cache::Cache<'a> {
+        crate::manifest_cache::Cache {
+            root: self.root(),
+            source,
+            pending: Some(&self.manifests),
+        }
+    }
+
+    /// The live workspace root (installed state is read-only during the transaction).
     pub(crate) fn root(&self) -> &Path {
         &self.root
     }
@@ -542,7 +556,9 @@ impl Txn {
         #[cfg(test)]
         record(DurabilityEvent::Rename(temporary, self.dir.join(JOURNAL)));
         sync_journal_parents(&self.root, &self.dir)?;
-        apply(&self.root, &self.dir)
+        apply(&self.root, &self.dir)?;
+        self.manifests.publish(&self.root);
+        Ok(())
     }
 }
 impl Drop for Txn {
