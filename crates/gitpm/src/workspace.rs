@@ -637,27 +637,36 @@ pub(crate) fn export_dist(
         };
         packages::validate_path(name)?;
         let destination = target.join(name);
-        match (mode, kind) {
-            ("040000", "tree") => fs::create_dir_all(destination)?,
-            ("160000", "commit") => {
+        let shown = || {
+            if folder.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{folder}/{name}")
+            }
+        };
+        match kind {
+            "tree" => fs::create_dir_all(destination)?,
+            "commit" => {
                 fs::create_dir_all(destination)?;
                 warnings.push(format!("{folder}/{name} is a Git submodule; its files will not be installed and the directory will be empty. This is probably a mistake: commit built files to dist instead of a submodule."));
             }
-            ("100644" | "100755", "blob") => {
+            "blob" if mode == "120000" => {
+                fail!(Unsupported, "symlinks are not supported: {}", shown())
+            }
+            "blob" => {
+                let mode = u32::from_str_radix(mode, 8).map_err(|_| {
+                    Error::InvalidData(format!("invalid Git file mode {mode}: {}", shown()))
+                })?;
                 fs::create_dir_all(destination.parent().unwrap())?;
-                if mode == "100755" {
+                if mode & 0o111 != 0 {
                     executables.push(destination.clone());
                 }
                 blobs.push((oid.to_owned(), destination));
             }
             _ => fail!(
-                Unsupported,
-                "symlinks are not supported: {}",
-                if folder.is_empty() {
-                    name.to_owned()
-                } else {
-                    format!("{folder}/{name}")
-                }
+                InvalidData,
+                "unknown Git tree entry type {kind}: {}",
+                shown()
             ),
         }
     }
@@ -670,12 +679,13 @@ pub(crate) fn export_dist(
 }
 /// Locate an updated package, retaining the requested and upstream identities.
 fn updated_package(
+    cache: crate::manifest_cache::Cache<'_>,
     repo: &Path,
     commit: &str,
     id: &str,
     custom_ssh: bool,
 ) -> Result<packages::Package> {
-    packages::find_at_with_ssh(repo, commit, Some(id), custom_ssh).map_err(|error| {
+    packages::find_and_record(repo, commit, Some(id), custom_ssh, Some(cache)).map_err(|error| {
         let error = match error {
             Error::InvalidArgument(message) => {
                 let message = match packages::find_at_with_ssh(repo, commit, None, custom_ssh) {
@@ -984,13 +994,14 @@ impl Manager {
 
     /// Compare installed versions with the configured catalog, or with each package's
     /// origin when there is none or it does not list the package
-    /// ([`check::check`]). Read-only.
+    /// ([`check::check`]). May cache release manifests.
     pub fn check(&self) -> Result<Vec<CheckRow>> {
         let state = self.state()?;
         if state.packages.is_empty() {
             return Ok(Vec::new());
         }
         check::check_state(
+            &self.root,
             &state,
             self.options.catalog.as_deref(),
             self.options.custom_ssh,
@@ -1637,8 +1648,13 @@ impl Manager {
                                     },
                                 );
                             } else {
-                                let found =
-                                    updated_package(&repo, &head, id, self.options.custom_ssh)?;
+                                let found = updated_package(
+                                    txn.manifest_cache(&installed.source),
+                                    &repo,
+                                    &head,
+                                    id,
+                                    self.options.custom_ssh,
+                                )?;
                                 let version = deps::version(&found.manifest.version)?;
                                 let dropped = no_longer_replaces(state, id, &found.manifest);
                                 if let Some(original) = dropped.clone()
@@ -1682,6 +1698,7 @@ impl Manager {
                 if let Some(location) = &installed.catalog {
                     // An unusable catalog keeps only this package where it is.
                     let (releases, upstream) = match catalog_candidates(
+                        txn.manifest_cache(&installed.source),
                         &repo,
                         id,
                         installed,
@@ -1729,12 +1746,15 @@ impl Manager {
                     continue;
                 }
                 // Every tag of the package may be gone (all retracted).
-                let found =
-                    match releases::discover_all_with_ssh(&repo, Some(id), self.options.custom_ssh)
-                    {
-                        Err(Error::NoReleases(_)) => releases::Discovery::default(),
-                        other => other?,
-                    };
+                let found = match releases::discover_cached(
+                    &repo,
+                    Some(id),
+                    self.options.custom_ssh,
+                    Some(txn.manifest_cache(&installed.source)),
+                ) {
+                    Err(Error::NoReleases(_)) => releases::Discovery::default(),
+                    other => other?,
+                };
                 if let Some(warning) = release_tag_warning(
                     &repo,
                     id,
@@ -1877,8 +1897,13 @@ impl Manager {
                 let protected = installed.catalog.is_some();
                 if protected {
                     ensure_release_commit(&repo, release, self.options.custom_ssh)?;
-                    let found =
-                        updated_package(&repo, &release.commit, id, self.options.custom_ssh)?;
+                    let found = updated_package(
+                        txn.manifest_cache(&installed.source),
+                        &repo,
+                        &release.commit,
+                        id,
+                        self.options.custom_ssh,
+                    )?;
                     ensure!(
                         found.subdir() == release.path.as_deref(),
                         Catalog,
@@ -2220,8 +2245,14 @@ impl Manager {
                 let (next_commit, mode) = match (&target, &p.mode) {
                     _ if protected.is_some() => {
                         let location = protected.as_deref().unwrap();
-                        let (releases, upstream) =
-                            catalog_candidates(&repo, id, &p, location, ssh)?;
+                        let (releases, upstream) = catalog_candidates(
+                            txn.manifest_cache(&p.source),
+                            &repo,
+                            id,
+                            &p,
+                            location,
+                            ssh,
+                        )?;
                         let Some(release) = releases.into_iter().last() else {
                             return Ok(unchanged(
                                 upstream.map(|version| UnchangedReason::NotInCatalog { version }),
@@ -2251,8 +2282,12 @@ impl Manager {
                     _ => {
                         // Following releases (no explicit target) compares versions only.
                         let following = target == Target::Recorded;
-                        let mut found = match releases::discover_all_with_ssh(&repo, Some(id), ssh)
-                        {
+                        let mut found = match releases::discover_cached(
+                            &repo,
+                            Some(id),
+                            ssh,
+                            Some(txn.manifest_cache(&p.source)),
+                        ) {
                             // Every release tag was deleted on the origin: the installed one
                             // was retracted, the package stays.
                             Err(Error::NoReleases(_)) if following => {
@@ -2335,9 +2370,10 @@ impl Manager {
                     )?;
                 }
                 // The package can move to another folder (or into a multi-package layout).
-                let path = updated_package(&repo, &next_commit, id, ssh)?
-                    .subdir()
-                    .map(str::to_owned);
+                let path =
+                    updated_package(txn.manifest_cache(&p.source), &repo, &next_commit, id, ssh)?
+                        .subdir()
+                        .map(str::to_owned);
                 if let Some(release) = &expected {
                     ensure!(
                         path == release.path,
@@ -3329,8 +3365,12 @@ fn clone_revision(txn: &Txn, fetch: &Fetch, name: &str, custom_ssh: bool) -> Res
         FetchTarget::Ref(reference) => resolve_upstream_ref(&repo, reference, custom_ssh)?,
         FetchTarget::Dev => resolve_upstream_ref(&repo, "HEAD", custom_ssh)?,
         FetchTarget::Latest => {
-            let mut found = match releases::discover_all_with_ssh(&repo, fetch.package, custom_ssh)
-            {
+            let mut found = match releases::discover_cached(
+                &repo,
+                fetch.package,
+                custom_ssh,
+                Some(txn.manifest_cache(fetch.source)),
+            ) {
                 // An ID the repository does not have: say which packages it has.
                 Err(Error::NoReleases(message)) => {
                     if let Some(id) = fetch.package {
@@ -3372,7 +3412,13 @@ fn clone_revision(txn: &Txn, fetch: &Fetch, name: &str, custom_ssh: bool) -> Res
         }
     };
     let package = fetch.package;
-    let found = packages::find_at_with_ssh(&repo, &commit, package, custom_ssh)?;
+    let found = packages::find_and_record(
+        &repo,
+        &commit,
+        package,
+        custom_ssh,
+        Some(txn.manifest_cache(fetch.source)),
+    )?;
     if fetch.expected.is_some() {
         ensure!(
             found.subdir() == fetch.path,
@@ -3525,6 +3571,7 @@ fn protecting_catalog_at(location: &str, state: &State) -> Result<Option<String>
 /// Refused with `catalog` when the catalog is no longer verified or lists the package
 /// from another source.
 fn catalog_candidates(
+    cache: crate::manifest_cache::Cache<'_>,
     repo: &Path,
     id: &str,
     installed: &Installed,
@@ -3569,7 +3616,7 @@ fn catalog_candidates(
         releases.push(release);
     }
     // Tag names only: the origin's newer release is reported, never installed.
-    let upstream = match releases::discover_all_with_ssh(repo, Some(id), custom_ssh) {
+    let upstream = match releases::discover_cached(repo, Some(id), custom_ssh, Some(cache)) {
         Ok(found) => found
             .tags
             .iter()
@@ -3928,36 +3975,22 @@ fn replacement_check(
     // Only the proposed provider's closure is solved. Consumers of ORIGINAL
     // contribute version constraints through plan.incompatible, not unrelated deps.
     let roots = BTreeMap::from([(plan.provider.clone(), fixed[&plan.provider].version.clone())]);
-    // The solver pins versions but does not model enabled state. Check installed
-    // providers in the same closure explicitly, following replacement bindings.
-    let mut pending = vec![plan.provider.clone()];
-    let mut visited = BTreeSet::new();
-    let mut inactive = Vec::new();
-    while let Some(id) = pending.pop() {
-        if !visited.insert(id.clone()) {
-            continue;
-        }
-        for dependency in deps::status(&next, &next.packages[&id]) {
-            if let Some(provider) = dependency.provider {
-                if !next.packages[&provider].enabled {
-                    inactive.push(format!("{id}: {}", dependency.problem.unwrap()));
-                }
-                pending.push(provider);
-            }
-        }
-    }
     let (missing, resolution_error) = match deps::solve(&fixed, &roots, catalog) {
-        Ok(missing) => (
+        Ok(missing) => (missing, None),
+        Err(error) => (BTreeMap::new(), Some(error.to_string())),
+    };
+    // The solver pins versions but does not model enabled state. Check installed
+    // providers in the same closure explicitly, following replacement bindings and
+    // the catalog releases selected for missing dependencies.
+    let inactive = disabled_providers(&next, &plan.provider, &missing, catalog)?;
+    let (missing, resolution_error) = if inactive.is_empty() {
+        (
             missing
                 .into_iter()
                 .map(|(id, v)| (id, v.to_string()))
                 .collect(),
-            None,
-        ),
-        Err(error) => (BTreeMap::new(), Some(error.to_string())),
-    };
-    let (missing, resolution_error) = if inactive.is_empty() {
-        (missing, resolution_error)
+            resolution_error,
+        )
     } else {
         (BTreeMap::new(), Some(inactive.join("; ")))
     };
@@ -3967,6 +4000,48 @@ fn replacement_check(
         missing,
         resolution_error,
     })
+}
+
+/// Disabled installed providers in the dependency closure of `root`, as
+/// "CONSUMER: PROVIDER is disabled". The closure passes through the catalog releases
+/// selected for `missing`, so a disabled provider behind a not yet installed
+/// dependency is found before anything is installed.
+fn disabled_providers(
+    state: &State,
+    root: &str,
+    missing: &BTreeMap<String, semver::Version>,
+    catalog: Option<&str>,
+) -> Result<Vec<String>> {
+    let mut pending = vec![root.to_owned()];
+    let mut visited = BTreeSet::new();
+    let mut disabled = Vec::new();
+    while let Some(id) = pending.pop() {
+        if !visited.insert(id.clone()) {
+            continue;
+        }
+        let dependencies = match (state.packages.get(&id), missing.get(&id)) {
+            (Some(installed), _) => installed.dependencies.clone(),
+            (None, Some(version)) => {
+                let location = catalog.require(Error::Catalog, "no catalog configured")?;
+                catalog::lookup(location, &id, Some(&version.to_string()))?
+                    .manifest
+                    .dependencies
+            }
+            (None, None) => continue,
+        };
+        for dependency in dependencies.keys() {
+            match deps::provider(state, dependency) {
+                Some((provider, installed, _)) => {
+                    if !installed.enabled {
+                        disabled.push(format!("{id}: {provider} is disabled"));
+                    }
+                    pending.push(provider.to_owned());
+                }
+                None => pending.push(dependency.clone()),
+            }
+        }
+    }
+    Ok(disabled)
 }
 
 fn replacement_plan(state: &State, original: &str, replacement: &str) -> Result<ReplacementPlan> {
@@ -6977,6 +7052,63 @@ mod tests {
         fixture_git(&bad.path, &["commit", "-q", "-m", "symlink in dist"]);
         fixture_git(&bad.path, &["tag", "-f", "v0.1.0"]);
         ws.refuses("unsupported", || m.install(bad.source()));
+    }
+
+    #[test]
+    fn a_non_canonical_file_mode_in_dist_deploys_a_plain_file() {
+        let (ws, m) = Ws::installed("ab93b236-d66d-5fc1-9cbc-3eaa4cf4ddcc");
+        let bad = ws.other_author("bad", "86ca4dbd-0966-543b-a2cf-a2d5ea1d22f6");
+        let content = ws.dir.join("plain.txt");
+        fs::write(&content, "plain\n").unwrap();
+        let blob = fixture_git(&bad.path, &["hash-object", "-w", content.to_str().unwrap()]);
+        // The index and `mktree` canonicalize modes; a raw tree keeps the legacy `100664`.
+        let raw_tree = |tree: &str, extra: (&str, &str, &str)| {
+            let listing = fixture_git(&bad.path, &["ls-tree", tree]);
+            let mut entries: Vec<(&str, &str, &str)> = listing
+                .lines()
+                .map(|line| {
+                    let (meta, name) = line.split_once('\t').unwrap();
+                    let mut meta = meta.split(' ');
+                    let mode = meta.next().unwrap();
+                    (name, mode, meta.nth(1).unwrap())
+                })
+                .filter(|(name, ..)| *name != extra.0)
+                .chain([extra])
+                .collect();
+            // Git orders a subtree as if its name ended with `/`.
+            entries.sort_by_key(|(name, mode, _)| {
+                format!("{name}{}", if *mode == "040000" { "/" } else { "" })
+            });
+            let mut raw = Vec::new();
+            for (name, mode, oid) in entries {
+                raw.extend(format!("{} {name}\0", mode.trim_start_matches('0')).bytes());
+                raw.extend(
+                    (0..oid.len())
+                        .step_by(2)
+                        .map(|at| u8::from_str_radix(&oid[at..at + 2], 16).unwrap()),
+                );
+            }
+            let file = ws.dir.join("raw.tree");
+            fs::write(&file, raw).unwrap();
+            let args = ["hash-object", "-t", "tree", "-w", "--literally"];
+            fixture_git(&bad.path, &[&args[..], &[file.to_str().unwrap()]].concat())
+        };
+        let dist = raw_tree("HEAD:dist", ("plain.txt", "100664", &blob));
+        let root = raw_tree("HEAD", ("dist", "040000", &dist));
+        let commit = fixture_git(
+            &bad.path,
+            &["commit-tree", &root, "-p", "HEAD", "-m", "legacy mode"],
+        );
+        fixture_git(&bad.path, &["update-ref", "HEAD", &commit]);
+        fixture_git(&bad.path, &["tag", "-f", "v0.1.0"]);
+        m.install(bad.source()).unwrap();
+        let deployed = ws
+            .root
+            .join("dist/86ca4dbd-0966-543b-a2cf-a2d5ea1d22f6/plain.txt");
+        assert_eq!(fs::read_to_string(&deployed).unwrap(), "plain\n");
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&deployed).unwrap().permissions().mode();
+        assert_eq!(mode & 0o111, 0, "{mode:o}");
     }
 
     #[test]

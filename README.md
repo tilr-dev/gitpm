@@ -741,12 +741,12 @@ Changed in 0.6 (no backward compatibility before 1.0; every entry is **BREAKING*
   `PmError.NotDeployed { message, sync }` (the whole `DistSync` report) is new.
   Migration: call the free functions, read the new fields.
 - `check` works without a catalog: a package the catalog does not list, or every package
-  when no catalog is given, gets an origin row from `git ls-remote` followed by shallow, blobless
-  release snapshots of its recorded source. `CheckStatus::NotInCatalog` (`not_in_catalog`, "not in catalog") is removed; new
+  when no catalog is given, gets an origin row from `git ls-remote` and cached release manifests, fetching
+  shallow, blobless snapshots on a miss. `CheckStatus::NotInCatalog` (`not_in_catalog`, "not in catalog") is removed; new
   statuses `newer_than_origin`, `no_releases`, `origin_unreachable`. `CheckRow` gains
   `source` (`CheckSource::Catalog`/`Origin`) and `problem`, `Upstream` gains `source`
   (`Option<CheckSource>`) and `problem`; `check::compare`/`compare_in` are no longer pure:
-  they query tag names and shallow-fetch candidate manifests for packages the
+  they query tag names and verify candidate manifests for packages the
   given catalog does not list; `check::Row` (alias of `CheckRow`) is removed; `check::check`
   and `Manager::check` no longer fail with "no catalog configured". The CLI table gains
   the `SOURCE` column, prints `Catalog: none (each package's origin)` without a catalog,
@@ -994,10 +994,10 @@ installed (and enabled, unless downloading) and otherwise fails with
 when one is given and lists the package (column `SOURCE` `catalog`), otherwise from its
 recorded origin (`origin`): `git ls-remote --tags --heads` of `packages.<id>.source`, read once per
 source. Catalog data is accepted as current: a catalog hit does not query origin.
-Fallback fetches candidates newest first with `--depth=1 --filter=blob:none` into a
-disposable repository shared per source, reads package metadata only, and stops at the
-first eligible matching release. It never checks out dist or changes installed clones
-or workspace state. `check --no-catalog` bypasses selected and recorded catalogs for
+Fallback checks candidates newest first and stops at the first eligible matching
+release. On a cache miss it fetches only package metadata using
+`--depth=1 --filter=blob:none` in a disposable repository shared per source.
+It never checks out dist or changes installed clones or workspace state. `check --no-catalog` bypasses selected and recorded catalogs for
 Git-installed packages; build installations still use their recorded catalog. This
 option changes the report only and leaves update protection intact. Only `vVERSION` tags containing the
 requested package ID with the matching version count as its releases; tags without that ID
@@ -1039,10 +1039,24 @@ Catalog commands (`catalog show`, `catalog links`, `catalog update`, `catalog re
 ```text
 state.json              {"format": 1, "packages": …}: installed packages, replacements, forgotten records
 repos/<name>-<hash>/    bare source repository shared by Git packages
+manifest-cache/         reusable Git release metadata
 worktrees/<uuid>/  detached worktree at this Git package's recorded commit
 dist/<uuid>/       deployed files of an active package
 .pm-txn/                an interrupted operation (finished or discarded on open)
 ```
+
+`check`, `install` and `update` share Git release manifests in `manifest-cache/`.
+Each entry stores the package manifests and paths discovered for one recorded
+source and full commit ID. Sources stay separate even if their commits match.
+Gitpm caches only complete layouts and can still operate if the cache is
+unwritable. Entries survive removal of the last installed clone. Delete
+`manifest-cache/` to clear them.
+
+Once a commit is resolved, a cached manifest can be read offline. Gitpm still
+resolves mutable refs against origin on each lookup. Moving a tag selects the
+new commit's metadata, and deleting it removes that candidate. An unreachable
+origin never causes a fallback to old tags. Installing or updating can still
+require a clone or fetch for package contents. This cache holds no plugin artifacts.
 
 A new workspace root may be empty or contain only `.DS_Store`; Finder metadata is
 preserved. New workspaces publish `state.json` by writing `.state.json-<pid>-<n>.tmp`
@@ -1066,7 +1080,10 @@ not derive it. `enabled` is not `active`: a replaced package stays `enabled: tru
   `git ls-tree` and `git cat-file`, never the working tree: uncommitted edits in a clone are not deployed,
   nested folders and the executable bit are kept. Symlinks are refused with
   `unsupported`; submodules become empty directories and produce an actionable
-  warning (also during catalog registration and update). A revision
+  warning (also during catalog registration and update). Both `catalog register`
+  and `catalog update` reject symlinks in committed output with `unsupported`
+  and report their repository-relative path, for example
+  `symlinks are not supported: dist/link.js`. A revision
   without that folder is refused (`invalid_manifest`, "release … has no <folder>/ folder")
   instead of deploying an empty folder.
   Git attributes such as `export-ignore` and `export-subst` are not applied: all
@@ -1124,8 +1141,9 @@ removing or renaming the blocking path for `BlockedNamespace`. Neither `CommitMi
 nor `Other` (including missing linked output or cached builds) adds a hint.
 Serialized reports use `clone_missing`, `commit_missing`, `blocked_namespace` and `other`.
 
-Read-only commands, `list` and `check`, never reconcile `dist/` and open nothing: they
-read `state.json` without taking the lock, creating the workspace or completing an
+`list` and `check` never reconcile `dist/`. `check` can populate the manifest
+cache in an existing workspace. Both read `state.json` without taking the workspace
+lock, creating the workspace or completing an
 interrupted commit (the next command that opens the workspace does), so `list` works
 while another process holds the workspace.
 `gitpm sync-dist [--dry-run]` (`Manager::sync_dist`, FFI `syncDist`) does only the
@@ -1478,7 +1496,7 @@ pm.replace("c19e4ca3-3f37-5b79-8e3c-b87c6ec12cb9", "c19e4ca3-3f37-5b79-8e3c-b87c
 pm.set_enabled_with(id, false, force)?;  pm.forget_with(id, force)?;
 let sync = pm.sync_dist()?;   // dist/ = active packages; Err(NotDeployed) if some cannot be
 pm.list()?;  pm.state()?;  pm.check()?;  pm.browse_catalog()?;  pm.catalog_release(id, None)?;
-// Read-only views without a Manager (no lock, nothing created):
+// Views without a Manager or workspace lock. check may populate the manifest cache.
 gitpm::list_with(root, &gitpm::ListOptions { provides: Some("theme".into()) })?;
 gitpm::check::check(root, Some(catalog))?;
 ```
@@ -1724,8 +1742,8 @@ not list gets an origin row (`CheckRow.source` is `CheckSource::Catalog` or `Ori
 version the fork started from, from the catalog when it lists the original, otherwise from
 the tags of `forkOf.source` (`source` `None` when neither is known; `problem` when
 `forkOf.source` cannot be read). `compare`/`compare_in` and `check` run `git ls-remote` for
-every Git package (and fork original) the catalog does not list, then shallow-fetch
-candidate tags with blob filtering to verify package manifests.
+every Git package (and fork original) the catalog does not list, then verify candidate manifests,
+using shallow fetches with blob filtering for uncached candidates.
 
 ### Error kinds
 

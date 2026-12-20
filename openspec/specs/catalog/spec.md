@@ -187,7 +187,7 @@ Single source for working without a catalog: a direct install SHALL record its s
 
 ### Requirement: check compares installed packages with their catalog or origin
 **ID**: check-compares-installed-packages-with-their-catalog-or-origin
-`check(root, catalog)` (CLI, FFI) SHALL be read-only (no open, lock or creation), reporting one row per package with status, message, `source` and `problem`, plus replacements and unsatisfied dependencies. Git selection SHALL be by mode, verified protection (`other_catalog` under another catalog), selected catalog listing its source, then origin. Builds SHALL read recorded catalogs without Git. Verified by `check::check_without_catalog_reads_each_origin`.
+`check(root, catalog)` (CLI, FFI) SHALL NOT open a Manager, create the workspace or take its lock. It SHALL report one row per package with status, message, `source` and `problem`, plus replacements and unsatisfied dependencies. Git selection SHALL follow mode, verified protection (`other_catalog` under another catalog), selected catalog listing its source, then origin. Builds SHALL read recorded catalogs without Git. Verified by `check::check_without_catalog_reads_each_origin`.
 
 #### Scenario: Statuses
 - **WHEN** `check` reports a package
@@ -218,7 +218,8 @@ Single source for working without a catalog: a direct install SHALL record its s
 #### Scenario: Origin row
 - **WHEN** `d135a7cf-1c63-549a-93cb-8f89656b2ced` 0.1.0 was installed from `./greeter`, which now also has the tag `v0.2.0`, and no catalog is given (or the catalog does not list it)
 - **THEN** its row is `update_available` with latest `0.2.0` and source `origin`
-- **AND** the origin's tag and branch names are read with `git ls-remote`; candidate tags are shallow-fetched with `--depth=1 --filter=blob:none` newest first until a manifest with the requested ID is found, without checking out dist or changing the installed clone or workspace
+- **AND** the origin's tag and branch names are read with `git ls-remote`; candidates are checked newest first until a manifest with the requested ID is found, using a shallow fetch only on a cache miss, without checking out dist or changing the installed clone or state
+- **AND** only the manifest cache may be locked and written in the workspace
 - **AND** tags are compared by name: an origin tag of the installed version that points to another commit is `up_to_date` (stated limitation; the commit is not compared)
 
 #### Scenario: Recorded modes in check
@@ -362,3 +363,11 @@ Verified by `declared_output_folders_install_redeploy_and_verify_catalog` and `i
 #### Scenario: Host changes working directory after opening a manager
 - **WHEN** a host opens a manager with a relative local catalog location and then changes the process working directory
 - **THEN** browsing and installing from the configured catalog still use the catalog resolved at open
+
+### Requirement: Catalog publication reports dist symlink paths
+**ID**: catalog-publication-dist-symlink-paths
+`catalog register` and `catalog update` SHALL reject a release with a symlink in its committed distribution with `unsupported` and report the repository-relative path of the symlink.
+
+#### Scenario: Symlink inside dist
+- **WHEN** a release selected for publication contains a symlink at `dist/link.js`
+- **THEN** publication fails with `unsupported` ("symlinks are not supported: dist/link.js")

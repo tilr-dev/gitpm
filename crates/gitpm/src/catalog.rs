@@ -129,7 +129,8 @@ pub fn hash_files(dist: &Path) -> Result<BTreeMap<String, FileDigest>> {
         ensure!(
             !meta.file_type().is_symlink(),
             Unsupported,
-            "build contains a symlink"
+            "symlinks are not supported: {}",
+            path.display()
         );
         if meta.is_dir() {
             for entry in fs::read_dir(path)? {
@@ -186,11 +187,7 @@ pub(crate) fn hash_exported_dist(
     if staged.exists() {
         fs::remove_dir_all(staged)?;
     }
-    let warnings = crate::workspace::export_dist(repo, commit, package, staged, custom_ssh)
-        .map_err(|error| match error {
-            Error::Unsupported(_) => Error::Unsupported("build contains a symlink".into()),
-            other => other,
-        })?;
+    let warnings = crate::workspace::export_dist(repo, commit, package, staged, custom_ssh)?;
     Ok(HashedDist {
         files: hash_files(staged)?,
         warnings,
@@ -650,22 +647,8 @@ fn lock(path: &Path) -> Result<crate::lock::FileLock> {
             .join(format!(".{name}.catalog.lock")),
         "catalog locked",
     )?;
-    remove_stale_temporaries(&root)?;
+    crate::atomic_write::remove_stale_temporaries(&root)?;
     Ok(lock)
-}
-/// Only called under the catalog lock: every `*.tmp` is then from a dead writer.
-fn remove_stale_temporaries(dir: &Path) -> Result<()> {
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        let kind = entry.file_type()?;
-        let name = entry.file_name();
-        if kind.is_dir() {
-            remove_stale_temporaries(&entry.path())?;
-        } else if kind.is_file() && name.to_string_lossy().ends_with(".tmp") {
-            fs::remove_file(entry.path())?;
-        }
-    }
-    Ok(())
 }
 fn link_directory(path: &Path, name: &str, link: &str) -> Result<()> {
     let mut directory: Directory = if path.exists() {

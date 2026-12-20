@@ -108,8 +108,9 @@ impl Fixture {
         );
         self.git(&self.mono, &["tag", &format!("v{version}")]);
     }
-    fn run(&self, args: &[&str]) -> Output {
-        self.command(env!("CARGO_BIN_EXE_gitpm"))
+    fn cli(&self, args: &[&str]) -> Command {
+        let mut command = self.command(env!("CARGO_BIN_EXE_gitpm"));
+        command
             .current_dir(&self.dir)
             .arg("--root")
             .arg(self.dir.join("workspace"))
@@ -117,12 +118,26 @@ impl Fixture {
             .arg(self.dir.join("catalog"))
             .env("GITPM_SOURCES", self.dir.join("sources.txt"))
             .args(args)
-            .stdin(std::process::Stdio::null())
-            .output()
-            .unwrap()
+            .stdin(std::process::Stdio::null());
+        command
+    }
+    fn run(&self, args: &[&str]) -> Output {
+        self.cli(args).output().unwrap()
+    }
+    /// Observe actual Git commands across separate CLI processes without relying on timestamps.
+    fn traced(&self, args: &[&str]) -> (String, String) {
+        let path = self.dir.join("git.trace");
+        fs::write(&path, "").unwrap();
+        let out = self.cli(args).env("GIT_TRACE", &path).output().unwrap();
+        let stdout = Self::stdout(args, out);
+        let trace = fs::read_to_string(path).unwrap();
+        assert!(trace.contains("built-in: git"), "{trace}");
+        (stdout, trace)
     }
     fn ok(&self, args: &[&str]) -> String {
-        let out = self.run(args);
+        Self::stdout(args, self.run(args))
+    }
+    fn stdout(args: &[&str], out: Output) -> String {
         assert!(
             out.status.success(),
             "{args:?}: {}",
@@ -141,6 +156,13 @@ impl Fixture {
     }
     fn state(&self) -> serde_json::Value {
         serde_json::from_str(&self.ok(&["list"])).unwrap()
+    }
+    fn install_commit(&self, id: &str) -> String {
+        self.ok(&["install", self.source(), id]);
+        self.state()["packages"][id]["current"]["commit"]
+            .as_str()
+            .unwrap()
+            .to_owned()
     }
     fn dist(&self, id: &str) -> String {
         fs::read_to_string(self.dir.join("workspace/dist").join(id).join("index.js")).unwrap()
@@ -340,11 +362,16 @@ fn repository_tags_without_the_package_are_ignored_without_warnings() {
         f.source(),
         "76a9b591-60f3-5c7f-9e1c-31648fc73bfd",
     ]);
+    // Warm the cache while the tag still contains store. Update and reinstall
+    // must both follow the replacement tag and select the older release.
+    f.release("store", "2.0.0");
+    let check = f.ok(&["check", "--no-catalog"]);
+    assert!(check.contains("update available"), "{check}");
     fs::remove_dir_all(f.mono.join("packages/store")).unwrap();
     f.write("theme", "2.0.0", "");
     f.git(&f.mono, &["add", "--all"]);
     f.git(&f.mono, &["commit", "-q", "-m", "drop store"]);
-    f.git(&f.mono, &["tag", "v2.0.0"]);
+    f.git(&f.mono, &["tag", "-fa", "v2.0.0", "-m", "New target"]);
     let check = f
         .command(env!("CARGO_BIN_EXE_gitpm"))
         .args(["--root", f.dir.join("workspace").to_str().unwrap(), "check"])
@@ -363,6 +390,10 @@ fn repository_tags_without_the_package_are_ignored_without_warnings() {
         String::from_utf8_lossy(&update.stderr)
     );
     assert!(!String::from_utf8_lossy(&update.stderr).contains("Warning:"));
+    assert_eq!(
+        f.dist("76a9b591-60f3-5c7f-9e1c-31648fc73bfd"),
+        "store 1.0.0"
+    );
     f.ok(&["uninstall", "76a9b591-60f3-5c7f-9e1c-31648fc73bfd"]);
     let install = f.run(&[
         "install",
@@ -1530,6 +1561,121 @@ fn commit_package_selects_result_and_still_releases_every_package() {
     assert_eq!(
         f.state()["packages"]["76a9b591-60f3-5c7f-9e1c-31648fc73bfd"]["current"]["version"],
         "1.1.0"
+    );
+}
+
+#[test]
+fn manifest_cache_is_shared_across_commands_and_tracks_moved_tags() {
+    let f = Fixture::new();
+    let store = "76a9b591-60f3-5c7f-9e1c-31648fc73bfd";
+    let theme = "f851f609-bb81-52d6-bfef-33798624782c";
+    let check = ["check", "--no-catalog"];
+    let first = f.install_commit(store);
+    let (out, trace) = f.traced(&check);
+    assert!(out.contains("up to date"), "{out}");
+    assert!(trace.contains("ls-remote"), "{trace}");
+    assert!(!trace.contains("fetch --depth"), "{trace}");
+
+    f.release("store", "2.0.0");
+    let (out, cold) = f.traced(&check);
+    assert!(out.contains("update available"), "{out}");
+    assert!(cold.contains("fetch --depth"), "{cold}");
+    let (again, warm) = f.traced(&check);
+    assert_eq!(again, out);
+    assert!(warm.contains("ls-remote"), "{warm}");
+    assert!(!warm.contains("fetch --depth"), "{warm}");
+
+    // Payload fetches are still allowed. Discovery must reuse the historical release.
+    for args in [&["install", f.source(), theme][..], &["update", store]] {
+        let (_, trace) = f.traced(args);
+        assert!(
+            !trace.contains(&format!("show {first}:packages/")),
+            "{trace}"
+        );
+    }
+    assert_eq!(f.dist(store), "store 2.0.0");
+
+    // Same tag name and version, different package set. A tag-keyed hit would still
+    // report 2.0.0 as the latest store release.
+    fs::remove_dir_all(f.mono.join("packages/store")).unwrap();
+    f.git(&f.mono, &["commit", "-qam", "Remove store"]);
+    f.git(&f.mono, &["tag", "-fa", "v2.0.0", "-m", "New target"]);
+    let (moved, trace) = f.traced(&check);
+    assert!(trace.contains("fetch --depth"), "{trace}");
+    assert!(
+        moved.lines().any(|line| line.starts_with(store)
+            && line.contains("1.0.0")
+            && line.contains("newer than origin")),
+        "{moved}"
+    );
+    let (again, trace) = f.traced(&check);
+    assert_eq!(again, moved);
+    assert!(!trace.contains("fetch --depth"), "{trace}");
+}
+
+#[test]
+fn manifest_cache_survives_removal_of_the_last_clone() {
+    let f = Fixture::new();
+    let store = "76a9b591-60f3-5c7f-9e1c-31648fc73bfd";
+    let first = f.install_commit(store);
+    f.ok(&["uninstall", store]);
+    assert_eq!(f.clones(), 0);
+    let entry = format!("{first}.cache");
+    assert!(
+        fs::read_dir(f.dir.join("workspace/manifest-cache"))
+            .unwrap()
+            .any(|source| source.unwrap().path().join(&entry).is_file())
+    );
+
+    // The new release needs payload verification, the historical one does not.
+    f.release("store", "2.0.0");
+    let (_, trace) = f.traced(&["install", f.source(), store]);
+    assert_eq!(f.dist(store), "store 2.0.0");
+    assert!(
+        !trace.contains(&format!("show {first}:packages/")),
+        "{trace}"
+    );
+}
+
+#[test]
+fn check_reads_git_when_the_manifest_cache_is_unavailable() {
+    let f = Fixture::new();
+    let store = "76a9b591-60f3-5c7f-9e1c-31648fc73bfd";
+    f.ok(&["install", f.source(), store]);
+    // A regular file blocks directory creation even under a privileged test user.
+    let cache = f.dir.join("workspace/manifest-cache");
+    fs::remove_dir_all(&cache).unwrap();
+    fs::write(&cache, "occupied").unwrap();
+    f.release("store", "2.0.0");
+    let (out, trace) = f.traced(&["check", "--no-catalog"]);
+    assert!(out.contains("update available"), "{out}");
+    assert!(trace.contains("fetch --depth"), "{trace}");
+    assert_eq!(fs::read_to_string(cache).unwrap(), "occupied");
+}
+
+#[test]
+fn manifest_cache_isolates_identical_commits_from_different_sources() {
+    let f = Fixture::new();
+    f.git(&f.dir, &["clone", "-q", "--local", "mono", "other"]);
+    f.ok(&[
+        "install",
+        f.source(),
+        "76a9b591-60f3-5c7f-9e1c-31648fc73bfd",
+    ]);
+    f.ok(&[
+        "install",
+        f.dir.join("other").to_str().unwrap(),
+        "f851f609-bb81-52d6-bfef-33798624782c",
+    ]);
+    // Explicit cache removal leaves both installed clones intact. Each source
+    // needs its own snapshot even though the object IDs are equal.
+    fs::remove_dir_all(f.dir.join("workspace/manifest-cache")).unwrap();
+    let (out, trace) = f.traced(&["check", "--no-catalog"]);
+    assert_eq!(out.matches("up to date").count(), 2, "{out}");
+    assert_eq!(
+        trace.matches("built-in: git fetch --depth").count(),
+        2,
+        "{trace}"
     );
 }
 
