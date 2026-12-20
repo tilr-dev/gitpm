@@ -7,6 +7,7 @@ Defines the optional descriptive keys of the manifest (`title`, `description`, `
 ## Requirements
 
 ### Requirement: Metadata keys
+**ID**: plugin-metadata-metadata-keys
 The manifest MAY carry `title` (string), `description` (string), `provides` (string or array of strings; a string SHALL be read as a one-element array) and `tags` (array of strings). gitpm SHALL only store and report them and SHALL NOT interpret them (no exclusivity, no slots). Verified by `model::manifest_metadata_is_typed_normalized_and_written_back_as_it_was`.
 
 #### Scenario: String provides
@@ -14,6 +15,7 @@ The manifest MAY carry `title` (string), `description` (string), `provides` (str
 - **THEN** gitpm reports `provides` as `["theme"]` and keeps the string form in the file
 
 ### Requirement: Lenient reading, strict authoring
+**ID**: plugin-metadata-lenient-reading-strict-authoring
 `commit` SHALL refuse a metadata key of the wrong type with `invalid_manifest`. `install`, `install-catalog`, `update`, `update all`, `rollback`, `restore`, `fork`, `catalog update`, `catalog register` and `list` SHALL treat such a key (and `null`) as absent. `install`, `install-catalog`, `update` and `update all` SHALL warn on stderr and report it in `InstallResult.warnings` / `RevisionChange.warnings`; `rollback` and `restore` report no warnings.
 
 #### Scenario: Warning text
@@ -30,6 +32,7 @@ The manifest MAY carry `title` (string), `description` (string), `provides` (str
 - **THEN** the command fails with `invalid_manifest` and nothing is committed
 
 ### Requirement: Metadata survives rewrites
+**ID**: plugin-metadata-metadata-survives-rewrites
 `commit` and `fork` rewrite version and identity fields; `fork` SHALL preserve dependency IDs and requirements, and explicit dependency edits SHALL change only the requested dependency. All operations SHALL keep the metadata keys exactly as they were, in the position the unknown-key rule gives them (package-manifest, "Unknown keys are preserved"). (The `"title": "NAME"` that `init` writes is specified in authoring.) Verified by `fork_and_commit_carry_the_metadata_unchanged`.
 
 #### Scenario: Fork keeps the title
@@ -42,6 +45,7 @@ The manifest MAY carry `title` (string), `description` (string), `provides` (str
 - **AND** this is covered by `dependency_edits_validate_and_preserve_metadata`
 
 ### Requirement: Reported shape
+**ID**: plugin-metadata-reported-shape
 Single source for the reported shape: wherever metadata is reported (`list` `resolved[]`, `catalog show`/`browse` `PackageSummary`, `CatalogRelease`, FFI records), all four keys SHALL be present: an absent string SHALL be `null` and an absent list SHALL be `[]`. In the raw state (`packages.<id>.metadata`, printed by `list`) the `metadata` object is always present and has all four keys. Verified by `list_reports_metadata_present_or_absent_and_filters_by_provides`.
 
 #### Scenario: Only a title
@@ -49,6 +53,7 @@ Single source for the reported shape: wherever metadata is reported (`list` `res
 - **THEN** `list` shows `"description": null`, `"provides": []`, `"tags": []`
 
 ### Requirement: Metadata in state
+**ID**: plugin-metadata-metadata-in-state
 Install and update SHALL store the installed revision's metadata in `packages.<id>.metadata`; the field is required in every record of state format 1. `list` SHALL report the metadata of `resolved[]` from that record only and SHALL NOT read the clone. A record without `metadata` SHALL be refused with `invalid_data` and `state.json` MUST NOT be rewritten. Verified by `list_reports_metadata_present_or_absent_and_filters_by_provides` and `model::state_requires_core_fields`.
 
 #### Scenario: Workspace from 0.4
@@ -56,6 +61,7 @@ Install and update SHALL store the installed revision's metadata in `packages.<i
 - **THEN** `list` and every other operation on the workspace fail with `invalid_data` ("missing field `metadata`") and `state.json` keeps its bytes
 
 ### Requirement: Filter by provided service
+**ID**: plugin-metadata-filter-by-provided-service
 `list --provides SERVICE` (library `list_with`, FFI `list`) SHALL keep only the packages whose `provides` contains `SERVICE` in `packages` and `resolved`; `replacements` and `forgotten` SHALL be printed unfiltered, and inactive (replaced, disabled) providers SHALL be kept because `list` is a status view. The filter SHALL be applied by the library.
 
 #### Scenario: Replaced original still listed
@@ -63,6 +69,7 @@ Install and update SHALL store the installed revision's metadata in `packages.<i
 - **THEN** `list --provides theme` lists both, with `active` false for `f851f609-bb81-52d6-bfef-33798624782c`
 
 ### Requirement: Metadata in the catalog
+**ID**: plugin-metadata-metadata-in-the-catalog
 `catalog update` and `catalog register` SHALL publish the latest release's metadata in the package index, under the catalog lock in the same atomic write. `catalog show` and `browse` SHALL read that summary without reading `release.json`, with at most one index request per listed package and the existing bounded overview. A missing or broken summary SHALL only leave its package without metadata. Installs SHALL keep verifying against `release.json`.
 
 #### Scenario: info shows metadata
